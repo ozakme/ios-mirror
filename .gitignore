@@ -1,0 +1,23 @@
+# Python / Virtualenv
+.venv/
+**/__pycache__/
+*.py[cod]
+
+# Build outputs & distribution binaries (use GitHub Releases for .exe / .zip)
+*.exe
+*.zip
+*.spec
+usbmux-mirror/dist/
+usbmux-mirror/build/
+
+# Apple DDI binary cache (downloaded automatically at runtime)
+usbmux-mirror/ddi/
+
+# Logs & diagnostic reports
+*.log
+tani-raporu-*.txt
+Paylasim/tani-raporu-*.txt
+
+# OS / Editor
+.DS_Store
+Thumbs.db

@@ -1,0 +1,25 @@
+﻿=== iPhone USB Yansıtıcı — Kısa Kullanım ve Sorun Giderme Rehberi ===
+
+1) NORMAL KULLANIM (ŞİRKET PC)
+- Bilgisayarda klasik masaüstü iTunes kurulu olmalıdır (Admin izni gerekmez).
+- "iPhoneUsbmuxMirror.exe" dosyasını açın.
+- Ekran Görüntüsü: "Ekran Görüntüsü İndir" küçültülmüş .jpg dosyasını indirir; "Ekran Görüntüsü Kopyala" görüntüyü doğrudan panoya kopyalar (Ctrl+V yapabilirsiniz).
+- Shake Log / Cihaz Logu: Alt paneldeki "Shake Log" sekmesinden "iPhone Panosundan Al" veya "Log Dosyalarını Tara" ile tarihli .txt alabilirsiniz.
+
+2) TELEFONDA GELİŞTİRİCİ MODU GÖRÜNMÜYORSA
+- Telefon kilidini açıp "Bu Bilgisayara Güven" onayını verin.
+- "GelistiriciModuAc.exe" dosyasını açıp "Geliştirici Modunu Telefonda Göster" butonuna basın.
+- Telefonda Ayarlar uygulamasını arka plandan yukarı kaydırarak tamamen kapatıp yeniden açın -> Gizlilik ve Güvenlik -> en altta "Geliştirici Modu" görünür. Açıp telefonu yeniden başlatın.
+
+3) WINDOWS "TAŞINABİLİR AYGIT" GÖRÜYOR AMA PROGRAM CİHAZI BULAMIYORSA
+- Program içindeki "Bağlantı Tanıla" butonuna basın (sorunu otomatik gösterir).
+- Microsoft Store'daki "Apple Devices" yerine Apple'ın klasik masaüstü iTunes uygulamasını kurun/onarın.
+- Veya Aygıt Yöneticisi -> Taşınabilir Aygıtlar -> Apple iPhone -> Sağ tık -> Sürücüyü Güncelle ->
+  "C:\Program Files\Common Files\Apple\Mobile Device Support\Drivers\usbaapl64.inf" yolunu seçin.
+- Farklı USB portu veya veri destekli kablo ile deneyip telefonda "Bu Bilgisayara Güven" onayı verin.
+- Gerekirse program içinden "Tanı Raporu İndir (.txt)" deyip oluşan raporu paylaşın.
+
+4) PROGRAM HİÇ AÇILMIYORSA ("Yine de çalıştır" deseniz bile)
+- Bu klasördeki "Tanilama.bat" dosyasına çift tıklayın.
+- Oluşan "tani-raporu-*.txt" dosyasını paylaşın (Akıllı Uygulama Denetimi / şirket ilkesi / indirilen dosya engeli veya tarayıcı sorununu net gösterir).
+- Eğer bu bilgisayarda Windows Akıllı Uygulama Denetimi (Hata 4551) imzasız .exe'yi engelliyorsa şirket IT onayı olmadan .exe çalışmaz; kurulu Python ortamı varsa ana klasördeki "Start-UsbmuxMirror.bat" üzerinden çalıştırılabilir.

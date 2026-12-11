@@ -1,0 +1,2003 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iPhone USB Yansıtıcı</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23131a26'/%3E%3Crect x='19' y='9' width='26' height='46' rx='6' fill='%230b0f17' stroke='%233b82f6' stroke-width='3'/%3E%3Crect x='27' y='13' width='10' height='2.5' rx='1.2' fill='%233b82f6'/%3E%3Ccircle cx='32' cy='49' r='2' fill='%233b82f6'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-2: #192233;
+      --border: #263248;
+      --text: #eef3fb;
+      --muted: #98a6be;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: #6ee7b7; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.1); }
+    .badge.warn { color: #fcd34d; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
+    .badge.err { color: #fca5a5; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .sep {
+      width: 1px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+    button.nav-toggle {
+      position: relative;
+      padding: 7px 12px;
+      font-size: 12.5px;
+    }
+    button.nav-toggle.active {
+      background: rgba(59,130,246,0.18);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.nav-toggle.has-alert::after {
+      content: "";
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--warn);
+      box-shadow: 0 0 0 2px var(--panel);
+    }
+    select, input[type="text"] {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    select { min-width: 240px; }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover:not(:disabled) { background: #222e44; border-color: #3a4c6e; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button.danger {
+      background: rgba(239,68,68,0.15);
+      border-color: rgba(239,68,68,0.45);
+      color: #fecaca;
+    }
+    button.danger:hover:not(:disabled) { background: rgba(239,68,68,0.28); }
+    button.warn-btn {
+      background: rgba(245,158,11,0.16);
+      border-color: rgba(245,158,11,0.5);
+      color: #fde68a;
+    }
+    button.warn-btn:hover:not(:disabled) { background: rgba(245,158,11,0.28); }
+
+    .banner-wrap {
+      max-width: 1600px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 0 16px;
+    }
+    .banner-wrap .alert.show {
+      margin-top: 10px;
+    }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+      padding: 12px 16px 16px 16px;
+      max-width: 1600px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    main.drawer-open {
+      grid-template-columns: 340px 1fr;
+    }
+    @media (max-width: 980px) {
+      main.drawer-open { grid-template-columns: 1fr; }
+    }
+
+    .sidebar {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    main.drawer-open .sidebar {
+      display: flex;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+    details.acc-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    details.acc-card > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 11px 14px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+      transition: background 0.15s;
+    }
+    details.acc-card > summary::-webkit-details-marker { display: none; }
+    details.acc-card > summary:hover { background: rgba(255,255,255,0.03); }
+    .acc-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .acc-title::before {
+      content: "▸";
+      font-size: 11px;
+      color: var(--muted);
+      transition: transform 0.15s;
+      display: inline-block;
+    }
+    details.acc-card[open] > summary .acc-title::before {
+      transform: rotate(90deg);
+    }
+    .acc-body {
+      padding: 0 14px 14px 14px;
+      border-top: 1px solid rgba(38,50,72,0.55);
+      padding-top: 10px;
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+    .field-group:last-child { margin-bottom: 0; }
+    .field-group label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .field-group select {
+      width: 100%;
+      min-width: 0;
+    }
+    .card h2 {
+      margin: 0 0 10px 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .kv {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+    .kv .k { color: var(--muted); }
+    .kv .v { text-align: right; font-weight: 500; word-break: break-word; }
+
+    .dev-card {
+      border-color: rgba(245,158,11,0.45);
+      background: linear-gradient(180deg, rgba(245,158,11,0.08), var(--panel));
+    }
+    .dev-card.ready {
+      border-color: rgba(16,185,129,0.35);
+      background: var(--panel);
+    }
+    ol.steps {
+      margin: 10px 0 0 0;
+      padding-left: 18px;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    ol.steps li { margin-bottom: 4px; }
+    ol.steps b { color: var(--text); }
+
+    .alert {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      border: 1px solid transparent;
+    }
+    .alert.show { display: block; }
+    .alert.err {
+      background: rgba(239,68,68,0.14);
+      border-color: rgba(239,68,68,0.45);
+      color: #fecaca;
+    }
+    .alert.ok {
+      background: rgba(16,185,129,0.14);
+      border-color: rgba(16,185,129,0.45);
+      color: #a7f3d0;
+    }
+    .alert.info {
+      background: rgba(59,130,246,0.14);
+      border-color: rgba(59,130,246,0.45);
+      color: #bfdbfe;
+    }
+
+    .stage-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 620px;
+    }
+    .stage-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .stage {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #070a10;
+      padding: 12px;
+      overflow: hidden;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: calc(100vh - 155px);
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #000;
+      touch-action: none;
+    }
+    .placeholder {
+      position: absolute;
+      text-align: center;
+      max-width: 440px;
+      padding: 24px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .placeholder h3 {
+      margin: 0 0 8px 0;
+      color: var(--text);
+      font-size: 17px;
+    }
+    .paste-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .paste-row input { flex: 1; min-width: 0; }
+    .log-section {
+      display: none;
+      max-width: 1600px;
+      width: 100%;
+      margin: 0 auto 18px auto;
+      padding: 0 16px;
+    }
+    .log-section.open {
+      display: block;
+    }
+    .log-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .log-controls input[type="text"] {
+      flex: 1;
+      min-width: 220px;
+    }
+    .chk-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    .log-pre {
+      margin: 10px 0 0 0;
+      padding: 12px;
+      background: #070a10;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: #cbd5e1;
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      max-height: 260px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .tab-btn {
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(59,130,246,0.18);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .sub-box {
+      background: rgba(25,34,51,0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .sub-box h3 {
+      margin: 0 0 8px 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>iPhone Yansıtıcı</h1>
+      <span class="badge" id="usbmuxBadge" title="iTunes usbmuxd yerel USB tüneli (VPN uyumlu)"><span class="dot"></span> iTunes Kontrol...</span>
+    </div>
+
+    <div class="toolbar">
+      <select id="deviceSelect" style="min-width:190px; max-width:260px;"></select>
+      <button id="refreshBtn" title="Bağlı iPhone'ları tekrar tara">Yenile</button>
+      <button id="startBtn" class="primary">Başlat</button>
+      <button id="stopBtn" class="danger" disabled>Durdur</button>
+      <span class="sep"></span>
+      <button id="toggleToolsBtn" class="nav-toggle" type="button" title="Cihaz bilgisi, tanılama, kalite/FPS ve pano panelini aç/kapat">Araçlar</button>
+      <button id="toggleDevBtn" class="nav-toggle" type="button" title="Geliştirici Modu rehberini ve açma aracını göster">Geliştirici Modu</button>
+      <button id="toggleLogsBtn" class="nav-toggle" type="button" title="Shake Log, canlı cihaz logları ve çökme raporları panelini aç/kapat">Loglar</button>
+    </div>
+  </header>
+
+  <div class="banner-wrap">
+    <div id="banner" class="alert"></div>
+  </div>
+
+  <main id="mainLayout">
+    <aside class="sidebar" id="toolsDrawer">
+      <details class="acc-card" id="accDevice" open>
+        <summary>
+          <span class="acc-title">Seçili Cihaz &amp; Tanılama</span>
+        </summary>
+        <div class="acc-body">
+          <div class="kv" style="margin-top:0;">
+            <span class="k">Ad</span><span class="v" id="infoName">-</span>
+            <span class="k">Model</span><span class="v" id="infoModel">-</span>
+            <span class="k">iOS Sürümü</span><span class="v" id="infoIos">-</span>
+            <span class="k">Geliştirici Modu</span><span class="v" id="infoDev">-</span>
+            <span class="k">Durum</span><span class="v" id="infoStatus">-</span>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <button id="diagBtn" style="flex:1;">Bağlantı Tanıla</button>
+            <button id="diagDownloadBtn" style="flex:1;">Rapor İndir</button>
+          </div>
+          <div id="diagBox" class="alert" style="margin-top:10px; white-space:pre-line;"></div>
+        </div>
+      </details>
+
+      <details class="acc-card dev-card" id="devCard">
+        <summary>
+          <span class="acc-title">Geliştirici Modu</span>
+          <span class="badge warn" id="devPill">Kapalı / Bilinmiyor</span>
+        </summary>
+        <div class="acc-body">
+          <p class="muted" id="devAutoNotice" style="display:none; margin:0 0 8px 0; color:#fcd34d; font-weight:500;">
+            Bu telefonda Geliştirici Modu seçeneği otomatik olarak görünür yapıldı.
+          </p>
+          <p class="muted" style="margin:0 0 10px 0;">
+            <b>Ayarlar → Gizlilik ve Güvenlik</b> içinde görünmüyorsa aşağıdaki butonla menüyü görünür yapabilirsiniz.
+          </p>
+          <button id="revealDevBtn" class="warn-btn" style="width:100%;">
+            Geliştirici Modunu Telefonda Göster
+          </button>
+          <ol class="steps">
+            <li>Kilidi açıp <b>"Bu Bilgisayara Güven"</b> onayını verin.</li>
+            <li>Yukarıdaki <b>"Geliştirici Modunu Telefonda Göster"</b> butonuna basın.</li>
+            <li><b>Ayarlar</b>'ı tamamen kapatıp tekrar açın → <b>Gizlilik ve Güvenlik</b> → en altta <b>Geliştirici Modu</b>'nu açın.</li>
+            <li>Telefon yeniden başlayınca onaylayıp şifrenizi girin ve <b>Başlat</b>'a tıklayın.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="acc-card" id="accSettings">
+        <summary>
+          <span class="acc-title">Görüntü Ayarları</span>
+        </summary>
+        <div class="acc-body">
+          <div class="field-group">
+            <label for="qualitySelect">Çözünürlük / Performans</label>
+            <select id="qualitySelect" title="Görüntü Kalitesi / Performans">
+              <option value="540">Ultra Hafif (540p — Zayıf PC)</option>
+              <option value="720" selected>Hızlı (720p — Önerilen)</option>
+              <option value="1080">Yüksek (1080p)</option>
+              <option value="0">Orijinal (Tam Çözünürlük)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="fpsLimitSelect">FPS Sınırı</label>
+            <select id="fpsLimitSelect" title="FPS Sınırı">
+              <option value="0" selected>FPS: Sınırsız</option>
+              <option value="12">FPS: En fazla 12</option>
+              <option value="8">FPS: En fazla 8</option>
+              <option value="5">FPS: 5 (Düşük CPU)</option>
+            </select>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc-card" id="accPaste">
+        <summary>
+          <span class="acc-title">Kontrol ve Pano</span>
+        </summary>
+        <div class="acc-body">
+          <p class="muted" id="touchHint" style="margin:0;">
+            Yansıtma başladığında USB dokunma desteği otomatik kontrol edilir.
+          </p>
+          <div class="paste-row">
+            <input id="pasteInput" type="text" placeholder="Telefona gönderilecek metin..." />
+            <button id="pasteBtn" disabled>Gönder</button>
+          </div>
+        </div>
+      </details>
+    </aside>
+
+    <section class="stage-wrap" id="stageWrap">
+      <div class="stage-bar">
+        <div class="stats">
+          <span class="badge" id="stateBadge">Bekleniyor</span>
+          <span class="badge" id="resBadge">0 × 0</span>
+          <span class="badge" id="fpsBadge">0.0 FPS</span>
+          <span class="badge" id="latBadge">0 ms</span>
+          <span class="badge" id="touchBadge">Kontrol: Bekleniyor</span>
+        </div>
+        <div class="toolbar">
+          <button id="snapBtn" title="Sıkıştırılmış JPEG olarak indirir" disabled>İndir (.jpg)</button>
+          <button id="copySnapBtn" title="Ekran görüntüsünü doğrudan panoya kopyalar (Ctrl+V)" disabled>Kopyala</button>
+          <button id="rotateBtn">90° Döndür</button>
+          <button id="fullBtn">Tam Ekran</button>
+        </div>
+      </div>
+
+      <div class="stage">
+        <canvas id="screenCanvas" width="390" height="844"></canvas>
+        <div class="placeholder" id="placeholder">
+          <h3>USB Ekran Yansıtma Hazır</h3>
+          <p id="placeholderText">
+            iPhone'unuzu USB kablosuyla bağlayın, kilidi açın ve yukarıdan <b>Başlat</b> butonuna tıklayın.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section class="log-section" id="logsSection">
+    <div class="card">
+      <h2>
+        <span>Shake Log, Cihaz Logu ve Çökme Raporları</span>
+        <button id="closeLogsBtn" type="button" style="padding:5px 12px; font-size:12px;">Kapat</button>
+      </h2>
+
+      <div class="tabs" id="logTabs">
+        <button type="button" class="tab-btn active" data-tab="shake">Shake Log (Uygulama / Pano)</button>
+        <button type="button" class="tab-btn" data-tab="live">Canlı Cihaz Logu</button>
+        <button type="button" class="tab-btn" data-tab="crash">Çökme Raporları (Crash)</button>
+      </div>
+
+      <div class="tab-pane active" id="tab-shake">
+        <p class="muted" style="margin:0 0 10px 0;">
+          Telefonda <b>Kopyala</b> yaptıysanız <b>iPhone Panosundan Al</b>'ı, uygulama klasörüne kaydettiyseniz <b>Log Dosyalarını Tara</b>'yı kullanın.
+        </p>
+
+        <div class="sub-box">
+          <h3>
+            <span>iPhone Panosundan Al</span>
+            <span class="badge" id="clipSizeBadge" style="display:none;"></span>
+          </h3>
+          <div class="log-controls" style="margin-bottom:0;">
+            <button id="clipPullBtn" class="primary">iPhone Panosundan Al</button>
+            <button id="clipDownTxtBtn" class="primary" disabled>Logu İndir (.txt)</button>
+            <button id="clipCopyPcBtn" disabled>PC Panosuna Kopyala</button>
+          </div>
+        </div>
+
+        <div class="sub-box">
+          <h3>
+            <span>Uygulama Klasörü &amp; Dosyalar (.txt / .log)</span>
+            <span class="badge" id="shakeCountBadge">Henüz taranmadı</span>
+          </h3>
+          <div class="log-controls">
+            <button id="appRefreshBtn">Uygulamaları Listele</button>
+            <select id="appSelect" style="flex:1; min-width:240px;">
+              <option value="">Tüm paylaşımlı klasörler (Otomatik Tara)</option>
+            </select>
+            <label class="chk-label">
+              <input id="onlyLogsChk" type="checkbox" checked />
+              Sadece .txt / .log
+            </label>
+            <button id="shakeScanBtn" class="primary">Log Dosyalarını Tara</button>
+          </div>
+          <div class="log-controls" style="margin-bottom:0;">
+            <select id="shakeFileSelect" style="flex:1; min-width:260px;">
+              <option value="">Önce "Log Dosyalarını Tara" butonuna basın</option>
+            </select>
+            <button id="shakePreviewBtn" disabled>Önizle</button>
+            <button id="shakeDownRawBtn" class="primary" disabled>İndir (.txt)</button>
+          </div>
+        </div>
+
+        <div id="shakeBanner" class="alert" style="margin-bottom:8px;"></div>
+        <pre class="log-pre" id="shakePreview">Panodan alınan veya uygulama klasöründen seçilen Shake Log içeriği burada önizlenir.</pre>
+      </div>
+
+      <div class="tab-pane" id="tab-live">
+        <div class="log-controls">
+          <button id="logStartBtn" class="primary">Log Kaydını Başlat</button>
+          <button id="logStopBtn" class="danger" disabled>Logu Durdur</button>
+          <button id="logClearBtn">Temizle</button>
+          <span class="badge" id="logStateBadge">Hazır</span>
+          <span class="badge" id="logCountBadge">0 satır</span>
+          <span class="badge" id="logResultBadge" style="display:none;"></span>
+        </div>
+
+        <div class="log-controls">
+          <input id="logFilterInput" type="text" placeholder="Uygulama veya kelime filtresi (örn: MyApp, error)" />
+          <select id="logLevelSelect" style="min-width:190px;">
+            <option value="all" selected>Tüm Seviyeler</option>
+            <option value="notice">Önemli (Notice + Hata)</option>
+            <option value="error">Sadece Hata / Fault</option>
+          </select>
+          <label class="chk-label">
+            <input id="includePcLogChk" type="checkbox" checked />
+            PC logunu da ekle
+          </label>
+          <button id="logDownloadTxtBtn" class="primary">Logu İndir (.txt)</button>
+          <button id="logDownloadZipBtn">ZIP İndir (.zip)</button>
+        </div>
+
+        <div id="logBanner" class="alert" style="margin-bottom:8px;"></div>
+        <pre class="log-pre" id="logPreview">iPhone canlı sistem logları burada görüntülenir. "Log Kaydını Başlat" butonuna tıklayıp test adımını çalıştırın, ardından "Logu İndir (.txt)" ile kaydedin.</pre>
+      </div>
+
+      <div class="tab-pane" id="tab-crash">
+        <div class="log-controls">
+          <button id="crashRefreshBtn">Çökme Raporlarını Getir (Crash)</button>
+          <select id="crashSelect" style="flex:1; min-width:260px;">
+            <option value="">En yeni çökme raporları (otomatik paket)</option>
+          </select>
+          <button id="crashDownloadBtn" class="primary">Crash İndir (.zip)</button>
+        </div>
+        <div id="crashBanner" class="alert" style="margin-bottom:8px;"></div>
+        <p class="muted" style="margin:0;">
+          iPhone'daki <code>.ips</code> ve <code>.crash</code> dosyalarını iTunes USB üzerinden alır ve ZIP paketi olarak kaydeder.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const usbmuxBadge = document.getElementById("usbmuxBadge");
+    const deviceSelect = document.getElementById("deviceSelect");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const revealDevBtn = document.getElementById("revealDevBtn");
+    const rotateBtn = document.getElementById("rotateBtn");
+    const snapBtn = document.getElementById("snapBtn");
+    const copySnapBtn = document.getElementById("copySnapBtn");
+    const fullBtn = document.getElementById("fullBtn");
+    const qualitySelect = document.getElementById("qualitySelect");
+    const fpsLimitSelect = document.getElementById("fpsLimitSelect");
+    const pasteInput = document.getElementById("pasteInput");
+    const pasteBtn = document.getElementById("pasteBtn");
+
+    const logStartBtn = document.getElementById("logStartBtn");
+    const logStopBtn = document.getElementById("logStopBtn");
+    const logClearBtn = document.getElementById("logClearBtn");
+    const logStateBadge = document.getElementById("logStateBadge");
+    const logCountBadge = document.getElementById("logCountBadge");
+    const logResultBadge = document.getElementById("logResultBadge");
+    const logFilterInput = document.getElementById("logFilterInput");
+    const logLevelSelect = document.getElementById("logLevelSelect");
+    const includePcLogChk = document.getElementById("includePcLogChk");
+    const logDownloadZipBtn = document.getElementById("logDownloadZipBtn");
+    const logDownloadTxtBtn = document.getElementById("logDownloadTxtBtn");
+    const crashRefreshBtn = document.getElementById("crashRefreshBtn");
+    const crashSelect = document.getElementById("crashSelect");
+    const crashDownloadBtn = document.getElementById("crashDownloadBtn");
+    const crashBanner = document.getElementById("crashBanner");
+    const logBanner = document.getElementById("logBanner");
+    const logPreview = document.getElementById("logPreview");
+
+    const clipPullBtn = document.getElementById("clipPullBtn");
+    const clipDownTxtBtn = document.getElementById("clipDownTxtBtn");
+    const clipCopyPcBtn = document.getElementById("clipCopyPcBtn");
+    const clipSizeBadge = document.getElementById("clipSizeBadge");
+    const appRefreshBtn = document.getElementById("appRefreshBtn");
+    const appSelect = document.getElementById("appSelect");
+    const onlyLogsChk = document.getElementById("onlyLogsChk");
+    const shakeScanBtn = document.getElementById("shakeScanBtn");
+    const shakeCountBadge = document.getElementById("shakeCountBadge");
+    const shakeFileSelect = document.getElementById("shakeFileSelect");
+    const shakePreviewBtn = document.getElementById("shakePreviewBtn");
+    const shakeDownRawBtn = document.getElementById("shakeDownRawBtn");
+    const shakeBanner = document.getElementById("shakeBanner");
+    const shakePreview = document.getElementById("shakePreview");
+
+    const banner = document.getElementById("banner");
+    const diagBtn = document.getElementById("diagBtn");
+    const diagDownloadBtn = document.getElementById("diagDownloadBtn");
+    const diagBox = document.getElementById("diagBox");
+    const devCard = document.getElementById("devCard");
+    const devPill = document.getElementById("devPill");
+    const devAutoNotice = document.getElementById("devAutoNotice");
+    const infoName = document.getElementById("infoName");
+    const infoModel = document.getElementById("infoModel");
+    const infoIos = document.getElementById("infoIos");
+    const infoDev = document.getElementById("infoDev");
+    const infoStatus = document.getElementById("infoStatus");
+    const touchHint = document.getElementById("touchHint");
+
+    const stateBadge = document.getElementById("stateBadge");
+    const resBadge = document.getElementById("resBadge");
+    const fpsBadge = document.getElementById("fpsBadge");
+    const latBadge = document.getElementById("latBadge");
+    const touchBadge = document.getElementById("touchBadge");
+
+    const stageWrap = document.getElementById("stageWrap");
+    const mainEl = document.getElementById("mainLayout");
+    const toolsDrawer = document.getElementById("toolsDrawer");
+    const toggleToolsBtn = document.getElementById("toggleToolsBtn");
+    const toggleDevBtn = document.getElementById("toggleDevBtn");
+    const toggleLogsBtn = document.getElementById("toggleLogsBtn");
+    const closeLogsBtn = document.getElementById("closeLogsBtn");
+    const logsSection = document.getElementById("logsSection");
+    const accDevice = document.getElementById("accDevice");
+    const accSettings = document.getElementById("accSettings");
+    const accPaste = document.getElementById("accPaste");
+    const canvas = document.getElementById("screenCanvas");
+    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true }) || canvas.getContext("2d");
+    const placeholder = document.getElementById("placeholder");
+    const placeholderText = document.getElementById("placeholderText");
+
+    let devices = [];
+    let rotationDeg = 0;
+    let lastFullPngBuf = null;
+    let lastBitmap = null;
+    let pendingFrameBuf = null;
+    let decodingFrame = false;
+    let drawScheduled = false;
+    let touchAvailable = false;
+    let pointerDown = false;
+    let ws = null;
+    let sessionState = "idle";
+    let logRunning = false;
+    let logPollTimer = null;
+    let shakeFiles = [];
+    let hasClipboardData = false;
+    let lastClipboardPreview = "";
+    let diagManualShown = false;
+    let isUnloading = false;
+    let wsReconnectTimer = null;
+    let devicePollTimer = null;
+
+    const MAX_SCREENSHOT_BYTES = 2750000;
+
+    function setToolsDrawer(open) {
+      mainEl.classList.toggle("drawer-open", !!open);
+      toggleToolsBtn.classList.toggle("active", !!open);
+    }
+
+    function openDevModePanel() {
+      const isDrawerOpen = mainEl.classList.contains("drawer-open");
+      if (isDrawerOpen && devCard.open && !accDevice.open && !accSettings.open && !accPaste.open) {
+        setToolsDrawer(false);
+        return;
+      }
+      setToolsDrawer(true);
+      accDevice.open = false;
+      accSettings.open = false;
+      accPaste.open = false;
+      devCard.open = true;
+    }
+
+    function setLogsOpen(open) {
+      logsSection.classList.toggle("open", !!open);
+      toggleLogsBtn.classList.toggle("active", !!open);
+      if (open) {
+        logsSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
+
+    toggleToolsBtn.addEventListener("click", () => {
+      setToolsDrawer(!mainEl.classList.contains("drawer-open"));
+    });
+    toggleDevBtn.addEventListener("click", openDevModePanel);
+    toggleLogsBtn.addEventListener("click", () => {
+      setLogsOpen(!logsSection.classList.contains("open"));
+    });
+    closeLogsBtn.addEventListener("click", () => setLogsOpen(false));
+
+    const savedQuality = localStorage.getItem("usbmuxMirror.quality");
+    if (savedQuality !== null && ["540", "720", "1080", "0"].includes(savedQuality)) {
+      qualitySelect.value = savedQuality;
+    }
+    const savedFps = localStorage.getItem("usbmuxMirror.maxFps");
+    if (savedFps !== null && ["0", "12", "8", "5"].includes(savedFps)) {
+      fpsLimitSelect.value = savedFps;
+    }
+
+    function showBanner(kind, message) {
+      if (!message) {
+        banner.className = "alert";
+        banner.textContent = "";
+        return;
+      }
+      banner.className = `alert show ${kind}`;
+      banner.textContent = message;
+    }
+
+    function selectedDevice() {
+      const udid = deviceSelect.value;
+      return devices.find(d => d.udid === udid) || null;
+    }
+
+    function updateDeviceCard() {
+      const d = selectedDevice();
+      if (!d) {
+        infoName.textContent = "-";
+        infoModel.textContent = "-";
+        infoIos.textContent = "-";
+        infoDev.textContent = "-";
+        infoStatus.textContent = "USB cihazı bulunamadı";
+        devCard.classList.remove("ready");
+        devPill.className = "badge warn";
+        devPill.textContent = "Cihaz Bekleniyor";
+        devAutoNotice.style.display = "none";
+        toggleDevBtn.classList.remove("warn-btn");
+        revealDevBtn.textContent = "Geliştirici Modunu Telefonda Göster";
+        startBtn.disabled = true;
+        revealDevBtn.disabled = true;
+        logStartBtn.disabled = true;
+        crashRefreshBtn.disabled = true;
+        crashDownloadBtn.disabled = true;
+        clipPullBtn.disabled = true;
+        appRefreshBtn.disabled = true;
+        shakeScanBtn.disabled = true;
+        return;
+      }
+      infoName.textContent = d.name || "-";
+      infoModel.textContent = d.productType || "-";
+      infoIos.textContent = d.productVersion || "-";
+      infoStatus.textContent = d.statusMessage || "-";
+      if (d.developerMode === true) {
+        infoDev.textContent = "Açık";
+        devCard.classList.add("ready");
+        devPill.className = "badge ok";
+        devPill.textContent = "Açık";
+        devAutoNotice.style.display = "none";
+        toggleDevBtn.classList.remove("warn-btn");
+        revealDevBtn.textContent = "Geliştirici Modunu Telefonda Göster";
+      } else if (d.developerMode === false) {
+        infoDev.textContent = "Kapalı";
+        devCard.classList.remove("ready");
+        devPill.className = "badge warn";
+        devPill.textContent = "Kapalı";
+        toggleDevBtn.classList.add("warn-btn");
+        if (d.developerModeRevealed) {
+          devAutoNotice.style.display = "block";
+          revealDevBtn.textContent = "Geliştirici Modunu Tekrar Göster";
+        } else {
+          devAutoNotice.style.display = "none";
+          revealDevBtn.textContent = "Geliştirici Modunu Telefonda Göster";
+        }
+      } else {
+        infoDev.textContent = "Okunamadı";
+        devCard.classList.remove("ready");
+        devPill.className = "badge warn";
+        devPill.textContent = "Kontrol Gerekli";
+        devAutoNotice.style.display = "none";
+        toggleDevBtn.classList.remove("warn-btn");
+        revealDevBtn.textContent = "Geliştirici Modunu Telefonda Göster";
+      }
+      const busy = sessionState === "starting" || sessionState === "running";
+      startBtn.disabled = busy;
+      stopBtn.disabled = !busy;
+      revealDevBtn.disabled = false;
+      logStartBtn.disabled = logRunning;
+      logStopBtn.disabled = !logRunning;
+      crashRefreshBtn.disabled = false;
+      crashDownloadBtn.disabled = false;
+      clipPullBtn.disabled = false;
+      appRefreshBtn.disabled = false;
+      shakeScanBtn.disabled = false;
+    }
+
+    async function refreshDevices() {
+      try {
+        const res = await fetch("/api/devices");
+        const data = await res.json();
+        if (data.usbmuxReady) {
+          usbmuxBadge.className = "badge ok";
+          usbmuxBadge.innerHTML = '<span class="dot"></span> iTunes Hazır';
+        } else {
+          usbmuxBadge.className = "badge err";
+          usbmuxBadge.innerHTML = '<span class="dot"></span> iTunes Yok';
+        }
+        if (data.error) {
+          showBanner("err", data.error);
+        }
+        const prev = deviceSelect.value;
+        devices = data.devices || [];
+        const hasIssue = !data.usbmuxReady || (devices.length === 0 && !!data.diagnosticHint);
+        toggleToolsBtn.classList.toggle("has-alert", hasIssue);
+        deviceSelect.innerHTML = "";
+        if (devices.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "Bağlı iPhone bulunamadı";
+          deviceSelect.appendChild(opt);
+          if (data.diagnosticHint && !diagManualShown) {
+            showAlertEl(diagBox, data.usbmuxReady ? "info" : "err", data.diagnosticHint);
+          }
+        } else {
+          if (!diagManualShown) {
+            showAlertEl(diagBox, null, "");
+          }
+          for (const d of devices) {
+            const opt = document.createElement("option");
+            opt.value = d.udid;
+            const ver = d.productVersion ? ` (iOS ${d.productVersion})` : "";
+            opt.textContent = `${d.name}${ver}`;
+            deviceSelect.appendChild(opt);
+          }
+          if (devices.some(d => d.udid === prev)) {
+            deviceSelect.value = prev;
+          }
+        }
+        if (data.activeSession) {
+          applySessionStatus(data.activeSession);
+        }
+        updateDeviceCard();
+      } catch (err) {
+        showBanner("err", "Yerel sunucu ile iletişim kurulamadı: " + err);
+      }
+    }
+
+    function renderBitmapNow() {
+      drawScheduled = false;
+      if (!lastBitmap) return;
+      const iw = lastBitmap.width;
+      const ih = lastBitmap.height;
+      const rotated = rotationDeg === 90 || rotationDeg === 270;
+      const cw = rotated ? ih : iw;
+      const ch = rotated ? iw : ih;
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+      ctx.save();
+      ctx.translate(cw / 2, ch / 2);
+      ctx.rotate((rotationDeg * Math.PI) / 180);
+      ctx.drawImage(lastBitmap, -iw / 2, -ih / 2);
+      ctx.restore();
+      placeholder.style.display = "none";
+      snapBtn.disabled = false;
+      copySnapBtn.disabled = false;
+    }
+
+    function renderBitmap() {
+      if (!drawScheduled) {
+        drawScheduled = true;
+        requestAnimationFrame(renderBitmapNow);
+      }
+    }
+
+    async function decodeFrameBlob(blob) {
+      const targetHeight = parseInt(qualitySelect.value, 10) || 0;
+      if (targetHeight > 0) {
+        try {
+          return await createImageBitmap(blob, {
+            resizeHeight: targetHeight,
+            resizeQuality: targetHeight <= 720 ? "low" : "medium",
+          });
+        } catch (_) {
+          return await createImageBitmap(blob);
+        }
+      }
+      return await createImageBitmap(blob);
+    }
+
+    async function pumpDecode() {
+      if (decodingFrame) return;
+      decodingFrame = true;
+      try {
+        while (pendingFrameBuf !== null) {
+          const buf = pendingFrameBuf;
+          pendingFrameBuf = null;
+          lastFullPngBuf = buf;
+          try {
+            const blob = new Blob([buf], { type: "image/png" });
+            const bmp = await decodeFrameBlob(blob);
+            if (lastBitmap) lastBitmap.close();
+            lastBitmap = bmp;
+            renderBitmap();
+          } catch (_) {}
+        }
+      } finally {
+        decodingFrame = false;
+        if (pendingFrameBuf !== null) {
+          pumpDecode();
+        }
+      }
+    }
+
+    function applySessionStatus(st) {
+      sessionState = st.state || "idle";
+      const busy = sessionState === "starting" || sessionState === "running";
+      startBtn.disabled = busy || !selectedDevice();
+      stopBtn.disabled = !busy;
+
+      stateBadge.textContent = st.statusText || "Bekleniyor";
+      stateBadge.className = "badge " + (
+        sessionState === "running" ? "ok" :
+        sessionState === "error" ? "err" :
+        sessionState === "starting" ? "warn" : ""
+      );
+
+      if (st.width && st.height) {
+        resBadge.textContent = `${st.width} × ${st.height}`;
+      }
+      fpsBadge.textContent = `${(st.fps || 0).toFixed(1)} FPS`;
+      latBadge.textContent = `${Math.round(st.latencyMs || 0)} ms`;
+
+      touchAvailable = !!st.touchAvailable;
+      touchBadge.textContent = touchAvailable ? "Kontrol: USB Dokunma Açık" : "Kontrol: Salt İzleme";
+      touchBadge.className = "badge " + (touchAvailable ? "ok" : "");
+      canvas.style.cursor = touchAvailable ? "pointer" : "default";
+      if (st.touchMessage) {
+        touchHint.textContent = st.touchMessage;
+      }
+      pasteBtn.disabled = !st.clipboardAvailable;
+
+      if (st.error) {
+        showBanner("err", st.error);
+        placeholderText.textContent = st.error;
+      } else if (sessionState === "starting") {
+        showBanner("info", st.statusText || "Bağlantı kuruluyor...");
+        placeholderText.textContent = st.statusText || "Bağlantı kuruluyor...";
+      } else if (sessionState === "running") {
+        showBanner(null, "");
+      }
+    }
+
+    async function sendFpsConfig() {
+      const maxFps = parseInt(fpsLimitSelect.value, 10) || 0;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "config", maxFps }));
+      }
+      try {
+        await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ maxFps }),
+        });
+      } catch (_) {}
+    }
+
+    function connectWebSocket() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.binaryType = "arraybuffer";
+      ws.onopen = () => {
+        sendFpsConfig();
+      };
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          try {
+            const st = JSON.parse(ev.data);
+            applySessionStatus(st);
+          } catch (_) {}
+          return;
+        }
+        pendingFrameBuf = ev.data;
+        pumpDecode();
+      };
+      ws.onclose = () => {
+        if (!isUnloading) {
+          wsReconnectTimer = setTimeout(connectWebSocket, 1200);
+        }
+      };
+    }
+
+    function canvasPointToDevice(ev) {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const u = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const v = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+      if (rotationDeg === 90) return { x: v, y: 1 - u };
+      if (rotationDeg === 180) return { x: 1 - u, y: 1 - v };
+      if (rotationDeg === 270) return { x: 1 - v, y: u };
+      return { x: u, y: v };
+    }
+
+    function emitTouch(action, ev) {
+      if (!touchAvailable || !ws || ws.readyState !== WebSocket.OPEN) return;
+      const pt = canvasPointToDevice(ev);
+      if (!pt) return;
+      ws.send(JSON.stringify({ type: "touch", action, x: pt.x, y: pt.y }));
+    }
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      if (!touchAvailable) return;
+      pointerDown = true;
+      canvas.setPointerCapture(ev.pointerId);
+      emitTouch("down", ev);
+    });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!pointerDown || !touchAvailable) return;
+      emitTouch("move", ev);
+    });
+    canvas.addEventListener("pointerup", (ev) => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      emitTouch("up", ev);
+    });
+    canvas.addEventListener("pointercancel", (ev) => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      emitTouch("up", ev);
+    });
+
+    deviceSelect.addEventListener("change", updateDeviceCard);
+    refreshBtn.addEventListener("click", refreshDevices);
+
+    revealDevBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) return;
+      revealDevBtn.disabled = true;
+      showBanner("info", "Telefona Geliştirici Modu gösterme isteği gönderiliyor...");
+      try {
+        const res = await fetch("/api/reveal-developer-mode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ udid: d.udid }),
+        });
+        const data = await res.json();
+        showBanner(data.ok ? "ok" : "err", data.message);
+        await refreshDevices();
+      } catch (err) {
+        showBanner("err", "İstek başarısız: " + err);
+      } finally {
+        revealDevBtn.disabled = false;
+      }
+    });
+
+    startBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) return;
+      showBanner("info", "Yansıtma başlatılıyor...");
+      const res = await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ udid: d.udid }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        showBanner("err", data.message || "Başlatılamadı");
+      } else if (data.session) {
+        applySessionStatus(data.session);
+      }
+    });
+
+    stopBtn.addEventListener("click", async () => {
+      await fetch("/api/stop", { method: "POST" });
+      await refreshDevices();
+    });
+
+    qualitySelect.addEventListener("change", () => {
+      localStorage.setItem("usbmuxMirror.quality", qualitySelect.value);
+      if (lastFullPngBuf) {
+        pendingFrameBuf = lastFullPngBuf;
+        pumpDecode();
+      }
+    });
+
+    fpsLimitSelect.addEventListener("change", () => {
+      localStorage.setItem("usbmuxMirror.maxFps", fpsLimitSelect.value);
+      sendFpsConfig();
+    });
+
+    rotateBtn.addEventListener("click", () => {
+      rotationDeg = (rotationDeg + 90) % 360;
+      renderBitmap();
+    });
+
+    function formatBytes(bytes) {
+      const n = Number(bytes) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function showAlertEl(el, kind, message) {
+      if (!message) {
+        el.className = "alert";
+        el.textContent = "";
+        return;
+      }
+      el.className = `alert show ${kind}`;
+      el.textContent = message;
+    }
+
+    function showLogBanner(kind, message) {
+      showAlertEl(logBanner, kind, message);
+    }
+
+    function showShakeBanner(kind, message) {
+      showAlertEl(shakeBanner, kind, message);
+    }
+
+    function showCrashBanner(kind, message) {
+      showAlertEl(crashBanner, kind, message);
+    }
+
+    function canvasToBlob(c, type, quality) {
+      return new Promise((resolve) => c.toBlob(resolve, type, quality));
+    }
+
+    function buildRotatedScreenshotCanvas(bmp, scale) {
+      const rotated = rotationDeg === 90 || rotationDeg === 270;
+      const baseW = rotated ? bmp.height : bmp.width;
+      const baseH = rotated ? bmp.width : bmp.height;
+      const cw = Math.max(1, Math.round(baseW * scale));
+      const ch = Math.max(1, Math.round(baseH * scale));
+      const off = document.createElement("canvas");
+      off.width = cw;
+      off.height = ch;
+      const octx = off.getContext("2d", { alpha: false });
+      octx.fillStyle = "#000";
+      octx.fillRect(0, 0, cw, ch);
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = "high";
+      octx.translate(cw / 2, ch / 2);
+      octx.rotate((rotationDeg * Math.PI) / 180);
+      const drawW = Math.round(bmp.width * scale);
+      const drawH = Math.round(bmp.height * scale);
+      octx.drawImage(bmp, -drawW / 2, -drawH / 2, drawW, drawH);
+      return off;
+    }
+
+    async function saveCompressedScreenshot() {
+      if (!lastFullPngBuf) return;
+      snapBtn.disabled = true;
+      const origText = snapBtn.textContent;
+      snapBtn.textContent = "Hazırlanıyor...";
+      let bmp = null;
+      try {
+        const pngBlob = new Blob([lastFullPngBuf], { type: "image/png" });
+        bmp = await createImageBitmap(pngBlob);
+        const rotated = rotationDeg === 90 || rotationDeg === 270;
+        const baseW = rotated ? bmp.height : bmp.width;
+        const baseH = rotated ? bmp.width : bmp.height;
+        const maxLongEdge = 1440;
+        let scale = Math.min(1, maxLongEdge / Math.max(baseW, baseH));
+
+        let outBlob = null;
+        const qualities = [0.82, 0.72, 0.60, 0.48];
+        for (let pass = 0; pass < 3; pass++) {
+          const off = buildRotatedScreenshotCanvas(bmp, scale);
+          for (const q of qualities) {
+            const candidate = await canvasToBlob(off, "image/jpeg", q);
+            if (!candidate) continue;
+            outBlob = candidate;
+            if (candidate.size <= MAX_SCREENSHOT_BYTES) break;
+          }
+          if (outBlob && outBlob.size <= MAX_SCREENSHOT_BYTES) break;
+          scale *= 0.75;
+        }
+
+        if (!outBlob) {
+          throw new Error("JPEG oluşturulamadı.");
+        }
+
+        const now = new Date();
+        const pad = (x) => String(x).padStart(2, "0");
+        const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(outBlob);
+        a.download = `iphone-ekran-${stamp}.jpg`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+
+        showBanner("ok", `Ekran görüntüsü indirildi (${formatBytes(outBlob.size)}).`);
+      } catch (err) {
+        showBanner("err", "Ekran görüntüsü kaydedilemedi: " + err);
+      } finally {
+        if (bmp) bmp.close();
+        snapBtn.textContent = origText;
+        snapBtn.disabled = !lastBitmap;
+      }
+    }
+
+    async function copyScreenshotToClipboard() {
+      if (!lastFullPngBuf) return;
+      if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
+        showBanner("err", "Bu tarayıcı/pencere panoya doğrudan görsel kopyalamayı desteklemiyor.");
+        return;
+      }
+      copySnapBtn.disabled = true;
+      const origText = copySnapBtn.textContent;
+      copySnapBtn.textContent = "Kopyalanıyor...";
+      let bmp = null;
+      try {
+        const pngBlob = new Blob([lastFullPngBuf], { type: "image/png" });
+        bmp = await createImageBitmap(pngBlob);
+        const rotated = rotationDeg === 90 || rotationDeg === 270;
+        const baseW = rotated ? bmp.height : bmp.width;
+        const baseH = rotated ? bmp.width : bmp.height;
+        const maxLongEdge = 1440;
+        const scale = Math.min(1, maxLongEdge / Math.max(baseW, baseH));
+        const off = buildRotatedScreenshotCanvas(bmp, scale);
+        const pngClipBlob = await canvasToBlob(off, "image/png");
+        if (!pngClipBlob) {
+          throw new Error("PNG oluşturulamadı.");
+        }
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": pngClipBlob })]);
+        showBanner("ok", "Ekran görüntüsü panoya kopyalandı (Ctrl+V ile yapıştırabilirsiniz).");
+      } catch (err) {
+        showBanner("err", "Panoya görsel kopyalanamadı: " + err);
+      } finally {
+        if (bmp) bmp.close();
+        copySnapBtn.textContent = origText;
+        copySnapBtn.disabled = !lastBitmap;
+      }
+    }
+
+    snapBtn.addEventListener("click", saveCompressedScreenshot);
+    copySnapBtn.addEventListener("click", copyScreenshotToClipboard);
+
+    diagBtn.addEventListener("click", async () => {
+      diagManualShown = true;
+      diagBtn.disabled = true;
+      showAlertEl(diagBox, "info", "Windows USB sürücüleri ve Apple servisleri inceleniyor...");
+      try {
+        const res = await fetch("/api/diagnostics");
+        const diag = await res.json();
+        const win = diag.windows || {};
+        const lines = [];
+        lines.push(`Port 27015: ${diag.usbmuxPortOpen ? "Açık" : "Kapalı"} | usbaapl64.sys: ${win.usbaapl64Installed ? "Kurulu" : "Yok"}`);
+        lines.push(`Windows Apple USB/WPD Aygıtı: ${(win.appleMobileDevices || []).length} adet | usbmuxd Ham: ${(diag.rawUsbmuxDevices || []).length} adet`);
+        const findings = diag.findings || [];
+        let worst = "ok";
+        for (const f of findings) {
+          if (f.severity === "err") worst = "err";
+          else if (f.severity === "warn" && worst !== "err") worst = "info";
+          lines.push("");
+          lines.push(`• ${f.title}`);
+          lines.push(`  Çözüm: ${f.solution}`);
+        }
+        showAlertEl(diagBox, worst, lines.join("\n"));
+      } catch (err) {
+        showAlertEl(diagBox, "err", "Tanılama başarısız: " + err);
+      } finally {
+        diagBtn.disabled = false;
+      }
+    });
+
+    diagDownloadBtn.addEventListener("click", async () => {
+      diagDownloadBtn.disabled = true;
+      try {
+        const res = await fetch("/api/diagnostics/download");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const filename = parseDownloadFilename(res, "tani-raporu.txt");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        showBanner("ok", `Tanı raporu indirildi: ${filename} (${formatBytes(blob.size)})`);
+      } catch (err) {
+        showBanner("err", "Tanı raporu indirilemedi: " + err);
+      } finally {
+        diagDownloadBtn.disabled = false;
+      }
+    });
+
+    fullBtn.addEventListener("click", () => {
+      if (!document.fullscreenElement) {
+        stageWrap.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    pasteBtn.addEventListener("click", async () => {
+      const text = pasteInput.value;
+      if (!text) return;
+      const res = await fetch("/api/paste", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      showBanner(data.ok ? "ok" : "err", data.message);
+    });
+
+    function applyLogStatus(st) {
+      logRunning = !!st.running;
+      const hasDev = !!selectedDevice();
+      logStartBtn.disabled = logRunning || !hasDev;
+      logStopBtn.disabled = !logRunning;
+
+      if (st.error) {
+        logStateBadge.className = "badge err";
+        logStateBadge.textContent = "Hata";
+        showLogBanner("err", st.error);
+      } else if (logRunning) {
+        logStateBadge.className = "badge ok";
+        const srcLabel = st.source ? ` (${st.source})` : "";
+        logStateBadge.textContent = `Kaydediliyor${srcLabel}`;
+        showLogBanner(null, "");
+      } else {
+        logStateBadge.className = "badge";
+        logStateBadge.textContent = (st.bufferedCount || 0) > 0 ? "Durduruldu" : "Hazır";
+      }
+
+      const matched = st.matchedCount || 0;
+      const buffered = st.bufferedCount || 0;
+      logCountBadge.textContent = matched === buffered
+        ? `${buffered.toLocaleString("tr-TR")} satır`
+        : `${matched.toLocaleString("tr-TR")} / ${buffered.toLocaleString("tr-TR")} satır`;
+
+      const lines = st.recentLines || [];
+      const nearBottom = (logPreview.scrollHeight - logPreview.scrollTop - logPreview.clientHeight) < 36;
+      if (lines.length > 0) {
+        logPreview.textContent = lines.join("\n");
+        if (nearBottom) logPreview.scrollTop = logPreview.scrollHeight;
+      } else if (buffered > 0) {
+        logPreview.textContent = "Filtre ile eşleşen log satırı bulunamadı.";
+      } else {
+        logPreview.textContent = 'iPhone canlı sistem logları burada görüntülenir. "Log Kaydını Başlat" butonuna tıklayıp test adımını çalıştırın, ardından "Logu İndir (.txt)" ile kaydedin.';
+      }
+
+      if (logRunning && !logPollTimer) {
+        logPollTimer = setInterval(pollLogStatus, 1200);
+      } else if (!logRunning && logPollTimer) {
+        clearInterval(logPollTimer);
+        logPollTimer = null;
+      }
+    }
+
+    async function pollLogStatus() {
+      try {
+        const params = new URLSearchParams({
+          filter: logFilterInput.value.trim(),
+          level: logLevelSelect.value,
+          tail: "80",
+        });
+        const res = await fetch(`/api/logs/status?${params.toString()}`);
+        const st = await res.json();
+        applyLogStatus(st);
+      } catch (_) {}
+    }
+
+    function parseDownloadFilename(res, fallback) {
+      const disp = res.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="([^"]+)"/i);
+      return match ? match[1] : fallback;
+    }
+
+    async function downloadLogFile(fmt) {
+      const btn = fmt === "txt" ? logDownloadTxtBtn : logDownloadZipBtn;
+      btn.disabled = true;
+      try {
+        const params = new URLSearchParams({
+          filter: logFilterInput.value.trim(),
+          level: logLevelSelect.value,
+          format: fmt,
+          includePcLog: includePcLogChk.checked ? "1" : "0",
+        });
+        const res = await fetch(`/api/logs/download?${params.toString()}`);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.message || `HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const filename = parseDownloadFilename(res, `iphone-log.${fmt}`);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+
+        const incLines = Number(res.headers.get("X-Included-Lines") || 0);
+        const trimmed = res.headers.get("X-Trimmed") === "1";
+        const trimNote = trimmed ? " — eski satırlar boyut sınırı için kırpıldı" : "";
+        logResultBadge.style.display = "inline-flex";
+        logResultBadge.className = "badge ok";
+        logResultBadge.textContent = `Son İndirme: ${formatBytes(blob.size)}`;
+        showLogBanner(
+          "ok",
+          `Log dosyası indirildi: ${filename} (${formatBytes(blob.size)}, ${incLines.toLocaleString("tr-TR")} satır${trimNote})`
+        );
+      } catch (err) {
+        showLogBanner("err", "Log indirilemedi: " + err);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    logStartBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) {
+        showLogBanner("err", "Önce bir iPhone seçin.");
+        return;
+      }
+      logStartBtn.disabled = true;
+      showLogBanner("info", "iPhone canlı log kaydı başlatılıyor...");
+      try {
+        const res = await fetch("/api/logs/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ udid: d.udid }),
+        });
+        const data = await res.json();
+        if (data.status) applyLogStatus(data.status);
+        await pollLogStatus();
+      } catch (err) {
+        showLogBanner("err", "Log kaydı başlatılamadı: " + err);
+        logStartBtn.disabled = false;
+      }
+    });
+
+    logStopBtn.addEventListener("click", async () => {
+      const res = await fetch("/api/logs/stop", { method: "POST" });
+      const data = await res.json();
+      if (data.status) applyLogStatus(data.status);
+    });
+
+    logClearBtn.addEventListener("click", async () => {
+      const res = await fetch("/api/logs/clear", { method: "POST" });
+      const data = await res.json();
+      if (data.status) applyLogStatus(data.status);
+      showLogBanner(null, "");
+    });
+
+    logFilterInput.addEventListener("input", () => pollLogStatus());
+    logLevelSelect.addEventListener("change", () => pollLogStatus());
+    logDownloadZipBtn.addEventListener("click", () => downloadLogFile("zip"));
+    logDownloadTxtBtn.addEventListener("click", () => downloadLogFile("txt"));
+
+    crashRefreshBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) {
+        showCrashBanner("err", "Önce bir iPhone seçin.");
+        return;
+      }
+      crashRefreshBtn.disabled = true;
+      showCrashBanner("info", "iPhone çökme raporları okunuyor...");
+      try {
+        const params = new URLSearchParams({ udid: d.udid });
+        const res = await fetch(`/api/crashes?${params.toString()}`);
+        const data = await res.json();
+        if (!data.ok) {
+          showCrashBanner("err", data.error || "Çökme raporları okunamadı.");
+          return;
+        }
+        const reports = data.reports || [];
+        crashSelect.innerHTML = "";
+        const autoOpt = document.createElement("option");
+        autoOpt.value = "";
+        autoOpt.textContent = reports.length
+          ? `En yeni çökme raporları (otomatik paket — ${reports.length} rapor bulundu)`
+          : "Cihazda yeni çökme raporu bulunamadı";
+        crashSelect.appendChild(autoOpt);
+        for (const r of reports) {
+          const opt = document.createElement("option");
+          opt.value = r.path;
+          opt.textContent = `${r.name} (${formatBytes(r.size)}, ${r.mtime})`;
+          crashSelect.appendChild(opt);
+        }
+        showCrashBanner("ok", `${reports.length} çökme raporu listelendi.`);
+      } catch (err) {
+        showCrashBanner("err", "Çökme raporları alınamadı: " + err);
+      } finally {
+        crashRefreshBtn.disabled = false;
+      }
+    });
+
+    crashDownloadBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) {
+        showCrashBanner("err", "Önce bir iPhone seçin.");
+        return;
+      }
+      crashDownloadBtn.disabled = true;
+      showCrashBanner("info", "Çökme raporu paketi hazırlanıyor...");
+      try {
+        const params = new URLSearchParams({
+          udid: d.udid,
+          path: crashSelect.value || "",
+        });
+        const res = await fetch(`/api/crashes/download?${params.toString()}`);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.message || `HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const filename = parseDownloadFilename(res, "iphone-crash.zip");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+
+        const count = Number(res.headers.get("X-Included-Count") || 0);
+        showCrashBanner(
+          "ok",
+          `Çökme raporu indirildi: ${filename} (${formatBytes(blob.size)}, ${count} rapor)`
+        );
+      } catch (err) {
+        showCrashBanner("err", "Çökme raporu indirilemedi: " + err);
+      } finally {
+        crashDownloadBtn.disabled = false;
+      }
+    });
+
+    // Sekme gecisleri
+    document.querySelectorAll("#logTabs .tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetTab = btn.dataset.tab;
+        document.querySelectorAll("#logTabs .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".tab-pane").forEach((pane) => {
+          pane.classList.toggle("active", pane.id === `tab-${targetTab}`);
+        });
+      });
+    });
+
+    function updateShakeFileButtons() {
+      const hasFile = shakeFileSelect.value !== "" && shakeFiles[Number(shakeFileSelect.value)] !== undefined;
+      shakePreviewBtn.disabled = !hasFile;
+      shakeDownRawBtn.disabled = !hasFile;
+    }
+
+    async function loadSelectedFilePreview() {
+      const d = selectedDevice();
+      const item = shakeFiles[Number(shakeFileSelect.value)];
+      if (!d || !item) return;
+      shakePreviewBtn.disabled = true;
+      showShakeBanner("info", `${item.name} okunuyor...`);
+      try {
+        const params = new URLSearchParams({
+          udid: d.udid,
+          sourceType: item.sourceType,
+          bundleId: item.bundleId || "",
+          path: item.path,
+        });
+        const res = await fetch(`/api/shake/file/preview?${params.toString()}`);
+        const data = await res.json();
+        if (!data.ok) {
+          showShakeBanner("err", data.error || "Dosya okunamadı.");
+          return;
+        }
+        shakePreview.textContent = data.preview || "(Boş dosya)";
+        const dateLabel = item.mtimeDisplay || item.mtime || "-";
+        showShakeBanner("ok", `${data.name} önizleniyor (${dateLabel}, ${formatBytes(data.sizeBytes)}).`);
+      } catch (err) {
+        showShakeBanner("err", "Önizleme başarısız: " + err);
+      } finally {
+        updateShakeFileButtons();
+      }
+    }
+
+    shakeFileSelect.addEventListener("change", () => {
+      updateShakeFileButtons();
+      if (shakeFileSelect.value !== "") {
+        loadSelectedFilePreview();
+      }
+    });
+
+    clipPullBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) {
+        showShakeBanner("err", "Önce bir iPhone seçin.");
+        return;
+      }
+      clipPullBtn.disabled = true;
+      showShakeBanner("info", "iPhone panosu USB üzerinden okunuyor...");
+      try {
+        const res = await fetch("/api/shake/clipboard/pull", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ udid: d.udid }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          showShakeBanner("err", data.message || "iPhone panosu okunamadı.");
+          return;
+        }
+        if (data.empty) {
+          hasClipboardData = false;
+          lastClipboardPreview = "";
+          clipDownTxtBtn.disabled = true;
+          clipCopyPcBtn.disabled = true;
+          clipSizeBadge.style.display = "none";
+          showShakeBanner("info", data.message);
+          return;
+        }
+        hasClipboardData = true;
+        lastClipboardPreview = data.preview || "";
+        clipDownTxtBtn.disabled = false;
+        clipCopyPcBtn.disabled = false;
+        clipSizeBadge.style.display = "inline-flex";
+        clipSizeBadge.className = "badge ok";
+        clipSizeBadge.textContent = formatBytes(data.byteCount || 0);
+        shakePreview.textContent = lastClipboardPreview + (data.truncatedPreview ? "\n\n... [Önizleme 60.000 karakterle sınırlandı; İndir butonuyla tam logu alabilirsiniz] ..." : "");
+        showShakeBanner("ok", data.message || "iPhone panosundan Shake Log alındı.");
+      } catch (err) {
+        showShakeBanner("err", "Pano okunamadı: " + err);
+      } finally {
+        clipPullBtn.disabled = !selectedDevice();
+      }
+    });
+
+    async function downloadClipboardLog(fmt) {
+      if (!hasClipboardData) return;
+      clipDownTxtBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/shake/clipboard/download?format=${encodeURIComponent(fmt)}`);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.message || `HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const filename = parseDownloadFilename(res, `shake-log-pano.${fmt}`);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        const trimmed = res.headers.get("X-Trimmed") === "1";
+        const trimNote = trimmed ? " — boyut sınırı için baş kısmı kırpıldı" : "";
+        showShakeBanner("ok", `Shake Log indirildi: ${filename} (${formatBytes(blob.size)}${trimNote})`);
+      } catch (err) {
+        showShakeBanner("err", "Pano logu indirilemedi: " + err);
+      } finally {
+        clipDownTxtBtn.disabled = !hasClipboardData;
+      }
+    }
+
+    clipDownTxtBtn.addEventListener("click", () => downloadClipboardLog("txt"));
+
+    clipCopyPcBtn.addEventListener("click", async () => {
+      if (!lastClipboardPreview) return;
+      try {
+        await navigator.clipboard.writeText(lastClipboardPreview);
+        showShakeBanner("ok", "Shake Log PC panosuna kopyalandı (Ctrl+V ile yapıştırabilirsiniz).");
+      } catch (err) {
+        showShakeBanner("err", "PC panosuna kopyalanamadı: " + err);
+      }
+    });
+
+    appRefreshBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) {
+        showShakeBanner("err", "Önce bir iPhone seçin.");
+        return;
+      }
+      appRefreshBtn.disabled = true;
+      showShakeBanner("info", "iPhone'daki kullanıcı uygulamaları listeleniyor...");
+      try {
+        const params = new URLSearchParams({ udid: d.udid });
+        const res = await fetch(`/api/apps?${params.toString()}`);
+        const data = await res.json();
+        if (!data.ok) {
+          showShakeBanner("err", data.error || "Uygulamalar listelenemedi.");
+          return;
+        }
+        const prev = appSelect.value;
+        appSelect.innerHTML = "";
+        const autoOpt = document.createElement("option");
+        autoOpt.value = "";
+        autoOpt.textContent = "Tüm paylaşımlı klasörler (Otomatik Tara)";
+        appSelect.appendChild(autoOpt);
+
+        const apps = data.apps || [];
+        for (const app of apps) {
+          const opt = document.createElement("option");
+          opt.value = app.bundleId;
+          const ver = app.version ? ` v${app.version}` : "";
+          const share = app.fileSharing ? " [Dosya Paylaşımı Açık]" : "";
+          opt.textContent = `${app.name}${ver} (${app.bundleId})${share}`;
+          appSelect.appendChild(opt);
+        }
+        if (apps.some((a) => a.bundleId === prev)) {
+          appSelect.value = prev;
+        }
+        showShakeBanner("ok", `${apps.length} uygulama listelendi. Test ettiğiniz uygulamayı seçebilir veya 'Otomatik Tara'yı kullanabilirsiniz.`);
+      } catch (err) {
+        showShakeBanner("err", "Uygulamalar alınamadı: " + err);
+      } finally {
+        appRefreshBtn.disabled = !selectedDevice();
+      }
+    });
+
+    shakeScanBtn.addEventListener("click", async () => {
+      const d = selectedDevice();
+      if (!d) {
+        showShakeBanner("err", "Önce bir iPhone seçin.");
+        return;
+      }
+      shakeScanBtn.disabled = true;
+      const bundleId = appSelect.value;
+      const onlyLogs = onlyLogsChk.checked ? "1" : "0";
+      showShakeBanner("info", bundleId ? `${bundleId} klasörü taranıyor...` : "Paylaşımlı uygulama klasörleri ve iPhone Dosyalar taranıyor...");
+      try {
+        const params = new URLSearchParams({ udid: d.udid, onlyLogs });
+        let url = "/api/shake/scan";
+        if (bundleId) {
+          params.set("bundleId", bundleId);
+          url = "/api/apps/files";
+        }
+        const res = await fetch(`${url}?${params.toString()}`);
+        const data = await res.json();
+        if (!data.ok) {
+          shakeFiles = [];
+          shakeFileSelect.innerHTML = '<option value="">Dosya bulunamadı veya klasöre erişim kapalı</option>';
+          shakeCountBadge.className = "badge warn";
+          shakeCountBadge.textContent = "Erişim yok / 0 dosya";
+          updateShakeFileButtons();
+          showShakeBanner("err", data.error || "Klasör taranamadı.");
+          return;
+        }
+        shakeFiles = data.files || [];
+        shakeFileSelect.innerHTML = "";
+        if (shakeFiles.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "Eşleşen .txt / .log dosyası bulunamadı ('Sadece .txt / .log' işaretini kaldırıp deneyebilirsiniz)";
+          shakeFileSelect.appendChild(opt);
+          shakeCountBadge.className = "badge";
+          shakeCountBadge.textContent = "0 dosya";
+          showShakeBanner("info", "Uygun .txt / .log dosyası bulunamadı. Shake Log ekranında 'Kopyala' yapıp 'iPhone Panosundan Al' butonunu da kullanabilirsiniz.");
+        } else {
+          shakeFiles.forEach((f, idx) => {
+            const opt = document.createElement("option");
+            opt.value = String(idx);
+            const dateDisplay = f.mtimeDisplay || f.mtime || "Tarih yok";
+            opt.textContent = `${dateDisplay} — ${f.name} (${formatBytes(f.size)}) [${f.sourceLabel}]`;
+            shakeFileSelect.appendChild(opt);
+          });
+          shakeFileSelect.value = "0";
+          shakeCountBadge.className = "badge ok";
+          shakeCountBadge.textContent = `${shakeFiles.length} dosya`;
+          const warnNote = (data.warnings && data.warnings.length) ? ` (Not: ${data.warnings[0]})` : "";
+          showShakeBanner("ok", `${shakeFiles.length} dosya bulundu; en güncel dosya seçilip önizleniyor.${warnNote}`);
+          await loadSelectedFilePreview();
+        }
+        updateShakeFileButtons();
+      } catch (err) {
+        showShakeBanner("err", "Dosya taraması başarısız: " + err);
+      } finally {
+        shakeScanBtn.disabled = !selectedDevice();
+      }
+    });
+
+    shakePreviewBtn.addEventListener("click", loadSelectedFilePreview);
+
+    async function downloadSelectedShakeFile() {
+      const d = selectedDevice();
+      const item = shakeFiles[Number(shakeFileSelect.value)];
+      if (!d || !item) return;
+      shakeDownRawBtn.disabled = true;
+      showShakeBanner("info", `${item.name} indiriliyor...`);
+      try {
+        const params = new URLSearchParams({
+          udid: d.udid,
+          sourceType: item.sourceType,
+          bundleId: item.bundleId || "",
+          path: item.path,
+          zip: "0",
+        });
+        const res = await fetch(`/api/shake/file/download?${params.toString()}`);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.message || `HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const filename = parseDownloadFilename(res, item.name || "shake-log.txt");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        const origBytes = Number(res.headers.get("X-Original-Bytes") || blob.size);
+        const trimmed = res.headers.get("X-Trimmed") === "1";
+        const compressed = res.headers.get("X-Compressed") === "1";
+        const notes = [];
+        if (compressed) notes.push(`orijinal ${formatBytes(origBytes)} sıkıştırıldı`);
+        if (trimmed) notes.push("boyut sınırı için kısaltıldı");
+        const noteStr = notes.length ? ` — ${notes.join(", ")}` : "";
+        showShakeBanner("ok", `İndirildi: ${filename} (${formatBytes(blob.size)}${noteStr})`);
+      } catch (err) {
+        showShakeBanner("err", "Dosya indirilemedi: " + err);
+      } finally {
+        updateShakeFileButtons();
+      }
+    }
+
+    shakeDownRawBtn.addEventListener("click", downloadSelectedShakeFile);
+
+    function notifyWindowClosing() {
+      if (isUnloading) return;
+      isUnloading = true;
+      if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+      }
+      if (devicePollTimer) {
+        clearInterval(devicePollTimer);
+        devicePollTimer = null;
+      }
+      if (logPollTimer) {
+        clearInterval(logPollTimer);
+        logPollTimer = null;
+      }
+      if (lastBitmap) {
+        try { lastBitmap.close(); } catch (_) {}
+        lastBitmap = null;
+      }
+      lastFullPngBuf = null;
+      pendingFrameBuf = null;
+      try {
+        if (navigator.sendBeacon) {
+          navigator.sendBeacon("/api/window-closed", new Blob(["{}"], { type: "application/json" }));
+        }
+      } catch (_) {}
+      try {
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+          ws.close(1000, "window-closed");
+        }
+      } catch (_) {}
+    }
+
+    window.addEventListener("pagehide", notifyWindowClosing);
+    window.addEventListener("beforeunload", notifyWindowClosing);
+
+    refreshDevices();
+    pollLogStatus();
+    connectWebSocket();
+    devicePollTimer = setInterval(() => {
+      if (!isUnloading && sessionState !== "running") refreshDevices();
+    }, 5000);
+  </script>
+</body>
+</html>
