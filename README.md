@@ -4,6 +4,16 @@
 
 Çift VPN (şirket VPN + telefon VPN) senaryolarıyla uyumludur; çalışma zamanında harici tarayıcı, `.bat` veya `powershell.exe` başlatmaz.
 
+## Hemen İndir (Kurulumsuz Windows)
+
+Python veya geliştirme ortamı kurmadan doğrudan kullanmak için:
+
+1. 👉 **[Son Sürümü İndir (GitHub Releases)](https://github.com/ozakme/ios-mirror/releases/latest)** sayfasından **`iPhoneYansitici-win64.zip`** dosyasını indirin.
+2. ZIP dosyasını bir klasöre çıkarın (ör. `Masaüstü\iPhoneYansitici`).
+3. **`iPhoneYansitici\iPhoneYansitici.exe`** dosyasına çift tıklayıp çalıştırın.
+
+> Not: İlk kez USB ile bağlanacaksanız PC'de **iTunes** (Apple Mobile Device Service) kurulu olmalıdır. Sürücüsüz Wi-Fi RemotePairing ile aynı ağdan 6 haneli kodla da bağlanabilirsiniz.
+
 ---
 
 ## Özellikler
