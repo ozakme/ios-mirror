@@ -437,6 +437,9 @@
       box-shadow: none;
       padding: 0;
     }
+    .phone-frame.empty canvas {
+      display: none;
+    }
     canvas {
       display: block;
       width: auto;
@@ -449,7 +452,7 @@
     }
 
     .stage-dock {
-      display: flex;
+      display: none;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
@@ -496,17 +499,32 @@
     }
 
     .placeholder {
-      position: absolute;
+      position: relative;
       text-align: center;
-      max-width: 440px;
-      width: calc(100% - 32px);
-      padding: 28px 26px;
+      max-width: 420px;
+      width: 100%;
+      margin: auto;
+      padding: 26px 22px;
       border-radius: 18px;
-      background: rgba(15, 22, 35, 0.9);
+      background: rgba(15, 22, 35, 0.92);
       backdrop-filter: blur(12px);
       border: 1px solid var(--border-strong);
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
       color: var(--muted);
+      overflow-wrap: break-word;
+    }
+    .placeholder-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: stretch;
+      margin-top: 4px;
+    }
+    .placeholder-actions button {
+      width: 100%;
+      white-space: normal;
+      line-height: 1.35;
+      padding: 9px 14px;
     }
     .placeholder-icon {
       width: 52px;
@@ -774,6 +792,8 @@
         height: calc(100vh - 28px);
         display: flex;
         flex-direction: column;
+        min-width: 0;
+        overflow-x: hidden;
       }
       body.mirroring-active.logs-open .log-section.open {
         position: static;
@@ -782,6 +802,7 @@
         margin: 0;
         padding: 14px 14px 14px 4px;
         max-width: none;
+        min-width: 0;
         overflow: hidden;
         box-shadow: none;
       }
@@ -827,20 +848,62 @@
       body.mirroring-active.logs-open .stage-wrap,
       body.mirroring-active.logs-open .stage {
         min-height: 0;
-        height: 54vh;
+        height: var(--split-top, 54vh);
+        flex-shrink: 0;
+        overflow: hidden;
       }
       body.mirroring-active.logs-open canvas {
-        max-height: calc(54vh - 64px);
+        max-height: calc(var(--split-top, 54vh) - 84px);
+      }
+      body.mirroring-active.logs-open .split-handle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 12px;
+        width: 100%;
+        flex-shrink: 0;
+        cursor: row-resize;
+        background: var(--bg);
+        border-top: 1px solid var(--border-strong);
+        user-select: none;
+        touch-action: none;
+      }
+      body.mirroring-active.logs-open .split-handle::after {
+        width: 56px;
+        height: 3px;
+      }
+      body.mirroring-active.logs-open .split-handle:hover::after,
+      body.mirroring-active.logs-open .split-handle.dragging::after {
+        width: 84px;
+        height: 3px;
       }
       body.mirroring-active.logs-open .log-section.open {
         position: static;
-        height: 46vh;
-        max-height: 46vh;
+        flex: 1;
+        min-height: 0;
+        height: auto;
+        max-height: none;
         margin: 0;
-        padding: 8px 10px;
+        padding: 6px 10px 10px;
         overflow-y: auto;
-        border-top: 1px solid var(--border-strong);
         background: var(--bg);
+      }
+      body.mirroring-active.logs-open .log-section.open .card {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      body.mirroring-active.logs-open .tab-pane.active {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+      }
+      body.mirroring-active.logs-open .log-pre {
+        flex: 1;
+        min-height: 110px;
+        max-height: none;
       }
       body.mirroring-active main.drawer-open .sidebar {
         position: fixed;
@@ -860,6 +923,234 @@
       }
     }
 
+    .log-accordion {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.45);
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+    .log-accordion summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+    }
+    .log-accordion summary::-webkit-details-marker { display: none; }
+    .log-accordion summary::before {
+      content: "▸";
+      display: inline-block;
+      margin-right: 4px;
+      transition: transform 0.15s ease;
+    }
+    .log-accordion[open] summary::before { transform: rotate(90deg); }
+    .log-accordion-body {
+      padding: 0 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .log-line { display: block; padding: 0 4px; border-radius: 3px; }
+    .log-line.lvl-err {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.14);
+    }
+    .log-line.lvl-warn {
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.10);
+    }
+    .log-err-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      margin-left: 3px;
+    }
+    .floating-pill button .log-err-badge {
+      position: absolute;
+      top: -3px;
+      right: -3px;
+      margin-left: 0;
+      min-width: 15px;
+      height: 15px;
+      font-size: 9px;
+      border: 1px solid #0b111d;
+    }
+    .floating-pill button { position: relative; }
+
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin-bottom: 8px;
+      width: 100%;
+    }
+    .preset-btn {
+      padding: 5px 6px;
+      font-size: 11px;
+      line-height: 1.25;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: rgba(15, 23, 42, 0.7);
+      color: var(--muted);
+      cursor: pointer;
+      text-align: center;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .preset-btn strong { display: block; color: var(--text); font-size: 11.5px; }
+    .preset-btn:hover { border-color: #3b82f6; color: var(--text); }
+    .preset-btn.active {
+      background: rgba(37, 99, 235, 0.24);
+      border-color: #3b82f6;
+      color: #dbeafe;
+    }
+    body.borderless-mode { background: #000 !important; }
+    body.borderless-mode .stage { background: #000 !important; padding: 0 !important; }
+    body.borderless-mode .phone-frame {
+      padding: 0 !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: #000 !important;
+      box-shadow: none !important;
+    }
+    body.borderless-mode canvas { border-radius: 0 !important; }
+
+    @keyframes recPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .floating-pill button.rec-active {
+      color: #fecaca !important;
+      background: rgba(220, 38, 38, 0.28) !important;
+      border-color: rgba(239, 68, 68, 0.65) !important;
+      gap: 4px;
+      padding: 0 7px;
+      width: auto;
+    }
+    .floating-pill button.rec-active .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+      animation: recPulse 1s infinite;
+      display: inline-block;
+    }
+    .annotate-card {
+      width: min(94vw, 860px);
+      max-height: 94vh;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+    }
+    .annotate-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .annotate-bar button.active {
+      background: rgba(37, 99, 235, 0.3);
+      border-color: #3b82f6;
+      color: #dbeafe;
+    }
+    .swatch {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+    .swatch.active { border-color: #fff; transform: scale(1.1); }
+    .annotate-stage {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #05080f;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      padding: 6px;
+    }
+    #annotateCanvas {
+      max-width: 100%;
+      max-height: 74vh;
+      cursor: crosshair;
+      touch-action: none;
+      border-radius: 6px;
+    }
+
+    .hw-bar {
+      display: none;
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 43;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(15, 22, 35, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      opacity: 0.72;
+      transition: opacity 0.16s ease;
+    }
+    .hw-bar:hover { opacity: 1; }
+    body.mirroring-active .hw-bar { display: inline-flex; }
+    body.mirroring-active.logs-open .hw-bar { left: calc(var(--split-left, 480px) / 2); }
+    @media (max-width: 959px) {
+      body.mirroring-active.logs-open .hw-bar { display: none; }
+    }
+    .hw-bar button {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .hw-bar button:hover:not(:disabled) {
+      background: rgba(59, 130, 246, 0.18);
+      border-color: rgba(59, 130, 246, 0.45);
+      color: var(--text);
+    }
+    .clip-sync-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .clip-sync-row button {
+      flex: 1;
+      padding: 5px 8px;
+      font-size: 11.5px;
+    }
+
     .floating-pill {
       display: none;
       position: fixed;
@@ -870,6 +1161,9 @@
       align-items: center;
       gap: 3px;
       padding: 4px 7px;
+      max-width: calc(100vw - 12px);
+      overflow-x: auto;
+      scrollbar-width: none;
       border-radius: 999px;
       background: rgba(15, 22, 35, 0.94);
       backdrop-filter: blur(14px);
@@ -878,6 +1172,7 @@
       opacity: 0.88;
       transition: opacity 0.16s ease, border-color 0.16s ease;
     }
+    .floating-pill::-webkit-scrollbar { display: none; }
     body.mirroring-active .floating-pill {
       display: inline-flex;
     }
@@ -917,6 +1212,32 @@
       background: transparent;
       border-color: transparent;
       color: #e2e8f0;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .pill-net-dot {
+      display: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin: 0 4px;
+      flex-shrink: 0;
+      background: var(--ok);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+    }
+    .pill-net-dot.show { display: inline-block; }
+    .pill-net-dot.warn { background: var(--warn); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28); }
+    .pill-net-dot.err { background: var(--err); box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.32); }
+    @media (max-width: 860px) {
+      header { padding: 8px 10px; gap: 8px; }
+      header .btn-lbl,
+      .stage-actions .btn-lbl { display: none; }
+      header button,
+      .stage-actions button { padding: 7px 9px; }
+      .toolbar { width: 100%; justify-content: space-between; }
+      #deviceSelect { flex: 1 1 150px !important; min-width: 0 !important; max-width: 100% !important; }
+      .nav-group { flex-wrap: wrap; }
+      header .sep { display: none; }
     }
     .floating-pill button .btn-lbl {
       display: none;
@@ -991,13 +1312,13 @@
     </div>
 
     <div class="toolbar">
-      <select id="deviceSelect" style="min-width:240px; max-width:340px;" aria-label="iPhone Cihazı"></select>
+      <select id="deviceSelect" style="min-width:160px; flex:1 1 200px; max-width:320px;" aria-label="iPhone Cihazı"></select>
       <button id="refreshBtn" class="icon-only" title="USB ve Wi-Fi'daki iPhone'ları tekrar tara" aria-label="Yenile">
         <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
-      <button id="startBtn" class="primary">
+      <button id="startBtn" class="primary" title="Yansıtmayı Başlat">
         <svg class="ico" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
-        Başlat
+        <span class="btn-lbl">Başlat</span>
       </button>
       <button id="stopBtn" class="danger" title="Yansıtmayı Durdur" disabled>
         <svg class="ico" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
@@ -1007,19 +1328,20 @@
       <div class="nav-group">
         <button id="rpOpenBtn" class="nav-toggle" type="button" title="USB veya iTunes sürücüsü olmadan Wi-Fi'dan 6 haneli kodla eşleştir">
           <svg class="ico" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
-          Wi-Fi
+          <span class="btn-lbl">Wi-Fi</span>
         </button>
         <button id="toggleToolsBtn" class="nav-toggle" type="button" title="Cihaz bilgisi ve bağlantı tanılama panelini aç/kapat">
           <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
-          Cihaz
+          <span class="btn-lbl">Cihaz</span>
         </button>
         <button id="toggleDevBtn" class="nav-toggle" type="button" title="Geliştirici Modu rehberini ve açma aracını göster">
           <svg class="ico" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-          Geliştirici
+          <span class="btn-lbl">Geliştirici</span>
         </button>
         <button id="toggleLogsBtn" class="nav-toggle" type="button" title="Shake Log, canlı cihaz logları ve çökme raporları panelini aç/kapat">
           <svg class="ico" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-          Loglar
+          <span class="btn-lbl">Loglar</span>
+          <span class="log-err-badge" id="navLogErrBadge" style="display:none;">0</span>
         </button>
       </div>
     </div>
@@ -1088,6 +1410,7 @@
           <span class="badge" id="touchBadge">Kontrol: Bekleniyor</span>
           <span class="badge" id="resBadge">0 × 0</span>
           <span class="badge" id="fpsBadge">0.0 FPS</span>
+          <span class="badge" id="netQualityBadge" title="Bağlantı kalitesi ve paket kaybı durumu" style="display:none;"><span class="dot"></span> İyi</span>
           <span class="badge" id="latBadge">0 ms</span>
         </div>
         <div class="stage-actions" id="stageActionsHome">
@@ -1110,6 +1433,10 @@
           <button id="fullBtn" title="Tam ekran modu">
             <svg class="ico" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
             <span class="btn-lbl">Tam Ekran</span>
+          </button>
+          <button id="stageSettingsBtn" type="button" title="Kalite ve FPS ayarları">
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="btn-lbl">Ayarlar</span>
           </button>
         </div>
       </div>
@@ -1135,9 +1462,15 @@
             <span class="step-chip"><b>2</b>Güven</span>
             <span class="step-chip"><b>3</b>Başlat</span>
           </div>
-          <button id="placeholderRpBtn" type="button" style="pointer-events:auto;">
-            USB / iTunes Yoksa: Wi-Fi 6 Haneli Kodla Eşleştir
-          </button>
+          <div class="placeholder-actions">
+            <button id="placeholderStartBtn" type="button" class="primary">
+              <svg class="ico" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+              Yansıtmayı Başlat
+            </button>
+            <button id="placeholderRpBtn" type="button" style="pointer-events:auto;">
+              USB / iTunes Yoksa: Wi-Fi 6 Haneli Kodla Eşleştir
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1147,6 +1480,11 @@
           <button id="pasteBtn" disabled>Gönder</button>
         </div>
         <div class="dock-settings" id="dockSettingsBox">
+          <div class="preset-row" id="qualityPresets">
+            <button type="button" class="preset-btn" data-q="540" data-fps="60"><strong>Hızlı Test</strong>540p · 60</button>
+            <button type="button" class="preset-btn" data-q="720" data-fps="60"><strong>Dengeli</strong>720p · 60</button>
+            <button type="button" class="preset-btn" data-q="1080" data-fps="30"><strong>Net SS</strong>1080p · 30</button>
+          </div>
           <label class="dock-field">
             Kalite
             <select id="qualitySelect" title="Görüntü Kalitesi / Performans">
@@ -1166,6 +1504,10 @@
               <option value="8">8 FPS (Düşük CPU)</option>
             </select>
           </label>
+          <label class="chk-label" style="margin-top:4px; font-size:12px;">
+            <input type="checkbox" id="borderlessChk" />
+            Kenarlıksız (Borderless) Mod (B)
+          </label>
         </div>
       </div>
     </section>
@@ -1176,6 +1518,13 @@
       <svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none"/></svg>
     </span>
     <span class="pill-slot" id="pillActionSlot"></span>
+    <button id="pillAnnotateBtn" type="button" title="Ekran Görüntüsü İşaretle (Kutu / Ok / Çizim)">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+    </button>
+    <button id="pillRecBtn" type="button" title="Ekran Kaydı Başlat / Durdur (.webm)">
+      <svg class="ico" id="pillRecIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="#ef4444" stroke="none"/></svg>
+      <span id="pillRecTime" style="display:none; font-size:11px; font-variant-numeric:tabular-nums;">00:00</span>
+    </button>
     <span class="pill-sep"></span>
     <button id="pillPasteBtn" type="button" title="iPhone Panosuna Metin Gönder">
       <svg class="ico" viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
@@ -1188,20 +1537,79 @@
     </button>
     <button id="pillLogsBtn" type="button" title="Shake Log &amp; Cihaz Logları">
       <svg class="ico" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <span class="log-err-badge" id="pillLogErrBadge" style="display:none;">0</span>
+    </button>
+    <button id="pillOnTopBtn" type="button" title="Her Zaman Üstte Tut (Vysor Pin)">
+      <svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>
+    </button>
+    <button id="pillFitWinBtn" type="button" title="Pencereyi Telefona Sığdır (Boşluksuz)">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M9 12h6"/><path d="M12 9v6"/></svg>
     </button>
     <span class="pill-sep"></span>
+    <span class="pill-net-dot" id="pillNetDot" title="Bağlantı kalitesi"></span>
     <span class="pill-slot" id="pillStopSlot"></span>
   </div>
 
+  <div class="hw-bar" id="hwBar" role="toolbar" aria-label="Sanal Donanım Tuşları">
+    <button type="button" data-hw="home" title="Ana Ekran (Home)">
+      <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+      Home
+    </button>
+    <button type="button" data-hw="switcher" title="Uygulama Değiştirici (App Switcher)">
+      <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M19 7v10"/></svg>
+      Uygulamalar
+    </button>
+    <button type="button" data-hw="lock" title="Ekranı Kilitle / Uyandır">
+      <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      Kilit
+    </button>
+    <button type="button" data-hw="vol_down" title="Sesi Azalt">Ses -</button>
+    <button type="button" data-hw="vol_up" title="Sesi Artır">Ses +</button>
+  </div>
+
   <div class="pill-pop" id="popPaste">
-    <div class="pill-pop-title">iPhone Panosu</div>
+    <div class="pill-pop-title">İki Yönlü Pano (PC ⇄ iPhone)</div>
     <div id="popPasteSlot"></div>
+    <div class="clip-sync-row">
+      <button type="button" id="clipSyncPushBtn" title="PC panosundaki metni iPhone'a gönder">PC → iPhone</button>
+      <button type="button" id="clipSyncPullBtn" title="iPhone panosundaki metni PC'ye çek">iPhone → PC</button>
+    </div>
+    <label class="chk-label" style="margin-top:6px; font-size:11.5px;">
+      <input type="checkbox" id="autoClipSyncChk" />
+      Otomatik PC → iPhone (pencereye dönünce)
+    </label>
+    <div id="clipSyncStatus" class="muted" style="font-size:11px; margin-top:4px; min-height:14px;"></div>
   </div>
 
   <div class="pill-pop" id="popSettings">
     <div class="pill-pop-title">Akış &amp; Kalite</div>
     <div id="popStatsSlot"></div>
     <div id="popSettingsSlot"></div>
+  </div>
+
+  <div class="modal-backdrop" id="annotateModal">
+    <div class="modal-card annotate-card">
+      <div class="annotate-bar">
+        <strong style="font-size:13px; margin-right:4px;">Hızlı İşaretleme</strong>
+        <button type="button" class="ann-tool active" data-tool="rect">Kutu</button>
+        <button type="button" class="ann-tool" data-tool="arrow">Ok</button>
+        <button type="button" class="ann-tool" data-tool="pen">Çizim</button>
+        <span style="display:inline-flex; align-items:center; gap:4px; margin:0 4px;">
+          <button type="button" class="swatch active" data-color="#ef4444" style="background:#ef4444;" title="Kırmızı"></button>
+          <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b;" title="Sarı"></button>
+          <button type="button" class="swatch" data-color="#3b82f6" style="background:#3b82f6;" title="Mavi"></button>
+        </span>
+        <button type="button" id="annUndoBtn">Geri Al</button>
+        <button type="button" id="annClearBtn">Temizle</button>
+        <span style="flex:1;"></span>
+        <button type="button" id="annCopyBtn" class="primary">Panoya Kopyala</button>
+        <button type="button" id="annDownBtn" class="primary">PNG İndir</button>
+        <button type="button" id="annCloseBtn">Kapat</button>
+      </div>
+      <div class="annotate-stage">
+        <canvas id="annotateCanvas"></canvas>
+      </div>
+    </div>
   </div>
 
   <div class="modal-backdrop" id="rpModal">
@@ -1246,105 +1654,93 @@
   <div class="split-handle" id="splitHandle" title="Sürükleyerek telefon / log genişliğini ayarla"></div>
 
   <section class="log-section" id="logsSection">
-    <div class="card">
-      <h2>
-        <span>Shake Log, Cihaz Logu ve Çökme Raporları</span>
-        <button id="closeLogsBtn" type="button" style="padding:5px 12px; font-size:12px;">Kapat</button>
-      </h2>
-
-      <div class="tabs" id="logTabs">
-        <button type="button" class="tab-btn active" data-tab="shake">Shake Log (Uygulama / Pano)</button>
-        <button type="button" class="tab-btn" data-tab="live">Canlı Cihaz Logu</button>
-        <button type="button" class="tab-btn" data-tab="crash">Çökme Raporları (Crash)</button>
+    <div class="card" style="padding:10px 12px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+        <div class="tabs" id="logTabs" style="margin:0; border-bottom:none; padding:0; flex:1;">
+          <button type="button" class="tab-btn active" data-tab="shake">Shake / Pano</button>
+          <button type="button" class="tab-btn" data-tab="live">Canlı Log</button>
+          <button type="button" class="tab-btn" data-tab="crash">Crash</button>
+        </div>
+        <button id="closeLogsBtn" type="button" style="padding:4px 10px; font-size:12px;">Kapat</button>
       </div>
 
       <div class="tab-pane active" id="tab-shake">
-        <p class="muted" style="margin:0 0 10px 0;">
-          Telefonda <b>Kopyala</b> yaptıysanız <b>iPhone Panosundan Al</b>'ı, uygulama klasörüne kaydettiyseniz <b>Log Dosyalarını Tara</b>'yı kullanın.
-        </p>
-
-        <div class="sub-box">
-          <h3>
-            <span>iPhone Panosundan Al</span>
-            <span class="badge" id="clipSizeBadge" style="display:none;"></span>
-          </h3>
-          <div class="log-controls" style="margin-bottom:0;">
-            <button id="clipPullBtn" class="primary">iPhone Panosundan Al</button>
-            <button id="clipDownTxtBtn" class="primary" disabled>Logu İndir (.txt)</button>
-            <button id="clipCopyPcBtn" disabled>PC Panosuna Kopyala</button>
-          </div>
+        <div class="log-controls" style="margin-bottom:8px;">
+          <button id="clipPullBtn" class="primary">Pano Al</button>
+          <button id="clipDownTxtBtn" class="primary" disabled>İndir (.txt)</button>
+          <button id="clipCopyPcBtn" disabled>Kopyala</button>
+          <span class="badge" id="clipSizeBadge" style="display:none;"></span>
         </div>
 
-        <div class="sub-box">
-          <h3>
+        <details class="log-accordion" id="appFolderAccordion">
+          <summary>
             <span>Uygulama Klasörü &amp; Dosyalar (.txt / .log)</span>
-            <span class="badge" id="shakeCountBadge">Henüz taranmadı</span>
-          </h3>
-          <div class="log-controls">
-            <button id="appRefreshBtn">Uygulamaları Listele</button>
-            <select id="appSelect" style="flex:1; min-width:240px;">
-              <option value="">Tüm paylaşımlı klasörler (Otomatik Tara)</option>
-            </select>
-            <label class="chk-label">
-              <input id="onlyLogsChk" type="checkbox" checked />
-              Sadece .txt / .log
-            </label>
-            <button id="shakeScanBtn" class="primary">Log Dosyalarını Tara</button>
+            <span class="badge" id="shakeCountBadge">Taranmadı</span>
+          </summary>
+          <div class="log-accordion-body">
+            <div class="log-controls" style="margin-bottom:0;">
+              <button id="appRefreshBtn">Uygulamalar</button>
+              <select id="appSelect" style="flex:1; min-width:160px;">
+                <option value="">Tüm paylaşımlı klasörler</option>
+              </select>
+              <label class="chk-label">
+                <input id="onlyLogsChk" type="checkbox" checked />
+                .txt / .log
+              </label>
+              <button id="shakeScanBtn" class="primary">Tara</button>
+            </div>
+            <div class="log-controls" style="margin-bottom:0;">
+              <select id="shakeFileSelect" style="flex:1; min-width:180px;">
+                <option value="">Önce "Tara" butonuna basın</option>
+              </select>
+              <button id="shakePreviewBtn" disabled>Önizle</button>
+              <button id="shakeDownRawBtn" class="primary" disabled>İndir</button>
+            </div>
           </div>
-          <div class="log-controls" style="margin-bottom:0;">
-            <select id="shakeFileSelect" style="flex:1; min-width:260px;">
-              <option value="">Önce "Log Dosyalarını Tara" butonuna basın</option>
-            </select>
-            <button id="shakePreviewBtn" disabled>Önizle</button>
-            <button id="shakeDownRawBtn" class="primary" disabled>İndir (.txt)</button>
-          </div>
-        </div>
+        </details>
 
-        <div id="shakeBanner" class="alert" style="margin-bottom:8px;"></div>
-        <pre class="log-pre" id="shakePreview">Panodan alınan veya uygulama klasöründen seçilen Shake Log içeriği burada önizlenir.</pre>
+        <div id="shakeBanner" class="alert" style="margin-bottom:6px;"></div>
+        <pre class="log-pre" id="shakePreview">Panodan alınan veya uygulama klasöründen seçilen Shake Log burada görünür.</pre>
       </div>
 
       <div class="tab-pane" id="tab-live">
-        <div class="log-controls">
-          <button id="logStartBtn" class="primary">Log Kaydını Başlat</button>
-          <button id="logStopBtn" class="danger" disabled>Logu Durdur</button>
+        <div class="log-controls" style="margin-bottom:6px;">
+          <button id="logStartBtn" class="primary">Başlat</button>
+          <button id="logStopBtn" class="danger" disabled>Durdur</button>
           <button id="logClearBtn">Temizle</button>
           <span class="badge" id="logStateBadge">Hazır</span>
           <span class="badge" id="logCountBadge">0 satır</span>
           <span class="badge" id="logResultBadge" style="display:none;"></span>
         </div>
 
-        <div class="log-controls">
-          <input id="logFilterInput" type="text" placeholder="Uygulama veya kelime filtresi (örn: MyApp, error)" />
-          <select id="logLevelSelect" style="min-width:190px;">
+        <div class="log-controls" style="margin-bottom:6px;">
+          <input id="logFilterInput" type="text" placeholder="Filtre (örn: MyApp, error)" />
+          <select id="logLevelSelect" style="min-width:140px;">
             <option value="all" selected>Tüm Seviyeler</option>
-            <option value="notice">Önemli (Notice + Hata)</option>
+            <option value="notice">Notice + Hata</option>
             <option value="error">Sadece Hata / Fault</option>
           </select>
           <label class="chk-label">
             <input id="includePcLogChk" type="checkbox" checked />
-            PC logunu da ekle
+            +PC log
           </label>
-          <button id="logDownloadTxtBtn" class="primary">Logu İndir (.txt)</button>
-          <button id="logDownloadZipBtn">ZIP İndir (.zip)</button>
+          <button id="logDownloadTxtBtn" class="primary">.txt</button>
+          <button id="logDownloadZipBtn">.zip</button>
         </div>
 
-        <div id="logBanner" class="alert" style="margin-bottom:8px;"></div>
-        <pre class="log-pre" id="logPreview">iPhone canlı sistem logları burada görüntülenir. "Log Kaydını Başlat" butonuna tıklayıp test adımını çalıştırın, ardından "Logu İndir (.txt)" ile kaydedin.</pre>
+        <div id="logBanner" class="alert" style="margin-bottom:6px;"></div>
+        <pre class="log-pre" id="logPreview">Canlı sistem logları burada görünür. "Başlat" ile kaydı açabilirsiniz.</pre>
       </div>
 
       <div class="tab-pane" id="tab-crash">
-        <div class="log-controls">
-          <button id="crashRefreshBtn">Çökme Raporlarını Getir (Crash)</button>
-          <select id="crashSelect" style="flex:1; min-width:260px;">
-            <option value="">En yeni çökme raporları (otomatik paket)</option>
+        <div class="log-controls" style="margin-bottom:6px;">
+          <button id="crashRefreshBtn">Crash Getir</button>
+          <select id="crashSelect" style="flex:1; min-width:180px;">
+            <option value="">En yeni çökme raporları (otomatik)</option>
           </select>
-          <button id="crashDownloadBtn" class="primary">Crash İndir (.zip)</button>
+          <button id="crashDownloadBtn" class="primary">İndir (.zip)</button>
         </div>
-        <div id="crashBanner" class="alert" style="margin-bottom:8px;"></div>
-        <p class="muted" style="margin:0;">
-          iPhone'daki <code>.ips</code> ve <code>.crash</code> dosyalarını iTunes USB üzerinden alır ve ZIP paketi olarak kaydeder.
-        </p>
+        <div id="crashBanner" class="alert" style="margin-bottom:6px;"></div>
       </div>
     </div>
   </section>
@@ -1418,13 +1814,50 @@
     const streamBadge = document.getElementById("streamBadge");
     const resBadge = document.getElementById("resBadge");
     const fpsBadge = document.getElementById("fpsBadge");
+    const netQualityBadge = document.getElementById("netQualityBadge");
+    const pillNetDot = document.getElementById("pillNetDot");
     const latBadge = document.getElementById("latBadge");
     const touchBadge = document.getElementById("touchBadge");
     const phoneFrame = document.getElementById("phoneFrame");
 
     const rpModal = document.getElementById("rpModal");
     const rpOpenBtn = document.getElementById("rpOpenBtn");
+    const placeholderStartBtn = document.getElementById("placeholderStartBtn");
     const placeholderRpBtn = document.getElementById("placeholderRpBtn");
+    const stageSettingsBtn = document.getElementById("stageSettingsBtn");
+
+    function updateNetQualityIndicator(fpsVal, latMsVal) {
+      if (!netQualityBadge || !pillNetDot) return;
+      if (sessionState !== "running") {
+        netQualityBadge.style.display = "none";
+        pillNetDot.className = "pill-net-dot";
+        return;
+      }
+      const now = performance.now();
+      const recentStall = hevcStallPliAt > 0 && (now - hevcStallPliAt) < 6000;
+      const fps = Number(fpsVal || 0);
+      const lat = Number(latMsVal || 0);
+      let cls = "ok";
+      let label = "İyi";
+      let tip = `Bağlantı iyi (${fps.toFixed(1)} FPS, ${Math.round(lat)} ms)`;
+      if (recentStall || hevcErrCount >= 2 || lat >= 350 || (fps > 0 && fps < 8)) {
+        cls = "err";
+        label = recentStall || hevcErrCount >= 2 ? "Paket Kaybı" : "Zayıf";
+        tip = recentStall || hevcErrCount >= 2
+          ? `Wi-Fi/akış paket kaybı veya tazeleme algılandı (${fps.toFixed(1)} FPS)`
+          : `Yüksek gecikme veya düşük FPS (${fps.toFixed(1)} FPS, ${Math.round(lat)} ms)`;
+      } else if (lat >= 160 || (fps >= 8 && fps < 20)) {
+        cls = "warn";
+        label = "Dalgalı";
+        tip = `Bağlantı dalgalı (${fps.toFixed(1)} FPS, ${Math.round(lat)} ms)`;
+      }
+      netQualityBadge.style.display = "";
+      netQualityBadge.className = "badge " + cls;
+      netQualityBadge.innerHTML = `<span class="dot"></span> ${label}`;
+      netQualityBadge.title = tip;
+      pillNetDot.className = "pill-net-dot show " + cls;
+      pillNetDot.title = tip;
+    }
     const rpCloseBtn = document.getElementById("rpCloseBtn");
     const rpHostInput = document.getElementById("rpHostInput");
     const rpFreshChk = document.getElementById("rpFreshChk");
@@ -1504,29 +1937,72 @@
     let hevcDetCtx = null;
     let lastHevcBitmap = null;
     let lastHevcSnapAt = 0;
+    let nativeFrameW = 0;
+    let nativeFrameH = 0;
+    let hevcLockW = 0;
+    let hevcLockH = 0;
+    let dispCssW = 0;
+    let dispCssH = 0;
     let lastForceRepaintKeyAt = 0;
     let hevcConfigPendingKey = "";
     let hiddenSinceAt = 0;
 
     const MAX_SCREENSHOT_BYTES = 2750000;
 
-    function setToolsDrawer(open) {
-      mainEl.classList.toggle("drawer-open", !!open);
-      toggleToolsBtn.classList.toggle("active", !!open);
+    let activeDrawerTab = null; // "device" | "dev" | null
+
+    function setToolsDrawer(open, tab) {
+      if (!open) {
+        activeDrawerTab = null;
+        mainEl.classList.remove("drawer-open");
+        toggleToolsBtn.classList.remove("active");
+        toggleDevBtn.classList.remove("active");
+        const pt = document.getElementById("pillToolsBtn");
+        if (pt) pt.classList.remove("active");
+        requestAnimationFrame(fitCanvasToStage);
+        return;
+      }
+      const nextTab = tab || "device";
+      activeDrawerTab = nextTab;
+      mainEl.classList.add("drawer-open");
+      if (nextTab === "dev") {
+        accDevice.style.display = "none";
+        devCard.style.display = "";
+        devCard.open = true;
+        toggleToolsBtn.classList.remove("active");
+        toggleDevBtn.classList.add("active");
+      } else {
+        devCard.style.display = "none";
+        accDevice.style.display = "";
+        accDevice.open = true;
+        toggleToolsBtn.classList.add("active");
+        toggleDevBtn.classList.remove("active");
+      }
       const pt = document.getElementById("pillToolsBtn");
-      if (pt) pt.classList.toggle("active", !!open);
+      if (pt) pt.classList.toggle("active", nextTab === "device");
       requestAnimationFrame(fitCanvasToStage);
     }
 
     function openDevModePanel() {
-      const isDrawerOpen = mainEl.classList.contains("drawer-open");
-      if (isDrawerOpen && devCard.open && !accDevice.open) {
+      if (mainEl.classList.contains("drawer-open") && activeDrawerTab === "dev") {
         setToolsDrawer(false);
         return;
       }
-      setToolsDrawer(true);
-      accDevice.open = false;
-      devCard.open = true;
+      setToolsDrawer(true, "dev");
+    }
+
+    let splitManualSet = false;
+    function autoFitSplitLeft(force) {
+      if (!document.body.classList.contains("mirroring-active") || !document.body.classList.contains("logs-open")) return;
+      if (window.innerWidth < 960) return;
+      if (splitManualSet && !force) return;
+      const availH = Math.max(300, window.innerHeight - 66);
+      const cw = nativeFrameW > 0 ? nativeFrameW : ((canvas && canvas.width) ? canvas.width : 390);
+      const ch = nativeFrameH > 0 ? nativeFrameH : ((canvas && canvas.height) ? canvas.height : 844);
+      const phoneW = Math.round(availH * (cw / ch)) + 28;
+      const maxLeft = Math.max(300, window.innerWidth - 420);
+      const tightW = Math.min(maxLeft, Math.max(300, phoneW));
+      document.body.style.setProperty("--split-left", `${tightW}px`);
     }
 
     function setLogsOpen(open) {
@@ -1535,14 +2011,28 @@
       toggleLogsBtn.classList.toggle("active", !!open);
       const pl = document.getElementById("pillLogsBtn");
       if (pl) pl.classList.toggle("active", !!open);
+      if (floatingPill) {
+        floatingPill.style.left = "";
+        floatingPill.style.top = "";
+        floatingPill.style.right = "";
+        floatingPill.style.transform = "";
+      }
       if (open && !document.body.classList.contains("mirroring-active")) {
         logsSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
-      requestAnimationFrame(fitCanvasToStage);
+      if (open) autoFitSplitLeft(true);
+      requestAnimationFrame(() => {
+        autoFitSplitLeft(false);
+        fitCanvasToStage();
+      });
     }
 
     toggleToolsBtn.addEventListener("click", () => {
-      setToolsDrawer(!mainEl.classList.contains("drawer-open"));
+      if (mainEl.classList.contains("drawer-open") && activeDrawerTab === "device") {
+        setToolsDrawer(false);
+      } else {
+        setToolsDrawer(true, "device");
+      }
     });
     toggleDevBtn.addEventListener("click", openDevModePanel);
     toggleLogsBtn.addEventListener("click", () => {
@@ -1717,8 +2207,12 @@
 
     function fitCanvasToStage() {
       const stageEl = stageWrap ? stageWrap.querySelector(".stage") : document.querySelector(".stage");
-      if (!hasActiveScreen || !canvas || !stageEl || !canvas.width || !canvas.height) {
+      const baseW = nativeFrameW || (canvas ? canvas.width : 0);
+      const baseH = nativeFrameH || (canvas ? canvas.height : 0);
+      if (!hasActiveScreen || !canvas || !stageEl || !baseW || !baseH) {
         if (canvas) { canvas.style.width = ""; canvas.style.height = ""; }
+        dispCssW = 0;
+        dispCssH = 0;
         return;
       }
       const cs = getComputedStyle(stageEl);
@@ -1726,40 +2220,65 @@
       const padR = parseFloat(cs.paddingRight) || 0;
       const padT = parseFloat(cs.paddingTop) || 0;
       const padB = parseFloat(cs.paddingBottom) || 0;
-      const availW = stageEl.clientWidth - padL - padR - 20;
-      const availH = stageEl.clientHeight - padT - padB - 20;
+      const framePad = document.body.classList.contains("borderless-mode") ? 4 : 34;
+      const availW = stageEl.clientWidth - padL - padR - framePad;
+      const availH = stageEl.clientHeight - padT - padB - framePad;
       if (availW < 60 || availH < 60) return;
-      const scale = Math.min(availW / canvas.width, availH / canvas.height);
-      canvas.style.width = `${Math.max(120, Math.floor(canvas.width * scale))}px`;
-      canvas.style.height = `${Math.max(120, Math.floor(canvas.height * scale))}px`;
+      const scale = Math.min(availW / baseW, availH / baseH);
+      dispCssW = Math.max(120, Math.floor(baseW * scale));
+      dispCssH = Math.max(120, Math.floor(baseH * scale));
+      canvas.style.width = `${dispCssW}px`;
+      canvas.style.height = `${dispCssH}px`;
     }
 
     function drawSourceToCanvas(src, iw, ih, cropW = 0, cropH = 0) {
       const rotated = rotationDeg === 90 || rotationDeg === 270;
-      const cw = rotated ? ih : iw;
-      const ch = rotated ? iw : ih;
-      const dimChanged = canvas.width !== cw || canvas.height !== ch || !hasActiveScreen;
+      let fullW = rotated ? ih : iw;
+      let fullH = rotated ? iw : ih;
+      if (hevcModeActive) {
+        const sameOrient = (hevcLockW > 0 && ((hevcLockW > hevcLockH) === (fullW > fullH)));
+        if (!sameOrient) {
+          hevcLockW = fullW;
+          hevcLockH = fullH;
+        } else {
+          hevcLockW = Math.max(hevcLockW, fullW);
+          hevcLockH = Math.max(hevcLockH, fullH);
+        }
+        fullW = hevcLockW;
+        fullH = hevcLockH;
+      }
+      const aspectChanged = !hasActiveScreen || Math.abs((nativeFrameW / Math.max(1, nativeFrameH)) - (fullW / Math.max(1, fullH))) > 0.015;
+      nativeFrameW = fullW;
+      nativeFrameH = fullH;
+      if (aspectChanged || !dispCssW || !dispCssH) {
+        hasActiveScreen = true;
+        fitCanvasToStage();
+      }
+      const dpr = Math.min(3, window.devicePixelRatio || 1);
+      const cw = dispCssW > 0 ? Math.min(fullW, Math.max(240, Math.round(dispCssW * dpr))) : fullW;
+      const ch = dispCssH > 0 ? Math.min(fullH, Math.max(240, Math.round(dispCssH * dpr))) : fullH;
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
         canvas.height = ch;
       }
+      const fpW = rotated ? ch : cw;
+      const fpH = rotated ? cw : ch;
+      const srcW = (cropW > 0 && cropH > 0) ? cropW : iw;
+      const srcH = (cropW > 0 && cropH > 0) ? cropH : ih;
       ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.translate(cw / 2, ch / 2);
-      ctx.rotate((rotationDeg * Math.PI) / 180);
-      if (cropW > 0 && cropH > 0) {
-        ctx.drawImage(src, 0, 0, cropW, cropH, -iw / 2, -ih / 2, iw, ih);
-      } else {
-        ctx.drawImage(src, -iw / 2, -ih / 2);
+      if (rotationDeg) {
+        ctx.rotate((rotationDeg * Math.PI) / 180);
       }
+      ctx.drawImage(src, 0, 0, srcW, srcH, -fpW / 2, -fpH / 2, fpW, fpH);
       ctx.restore();
       hasActiveScreen = true;
       phoneFrame.classList.remove("empty");
       placeholder.style.display = "none";
       snapBtn.disabled = false;
       copySnapBtn.disabled = false;
-      if (dimChanged) {
-        fitCanvasToStage();
-      }
     }
 
     function renderBitmapNow() {
@@ -1771,9 +2290,7 @@
 
     function forceRepaint(reason) {
       if (hevcModeActive && lastHevcBitmap) {
-        if (canvas.width > 0 && canvas.height > 0) {
-          ctx.drawImage(lastHevcBitmap, 0, 0, canvas.width, canvas.height);
-        }
+        drawSourceToCanvas(lastHevcBitmap, lastHevcBitmap.width, lastHevcBitmap.height);
       } else if (lastBitmap) {
         renderBitmap();
       }
@@ -1839,7 +2356,7 @@
       if (fw < 64 || fh < 64) return null;
       try {
         const dh = 344;
-        const dw = Math.max(16, Math.round((dh * fw) / fh));
+        const dw = Math.max(8, Math.round((dh * fw) / fh));
         if (!hevcDetCanvas) {
           hevcDetCanvas = document.createElement("canvas");
         }
@@ -1854,49 +2371,26 @@
         if (!hevcDetCtx) return null;
         hevcDetCtx.drawImage(frame, 0, 0, dw, dh);
         const d = hevcDetCtx.getImageData(0, 0, dw, dh).data;
-        const isFlatGray = (i) =>
-          Math.abs(d[i] - 128) < 4 &&
-          Math.abs(d[i + 1] - 128) < 4 &&
-          Math.abs(d[i + 2] - 128) < 4;
-
-        let rx = dw;
-        for (let x = dw - 1; x >= 1; x--) {
-          let gray = 0;
-          let tot = 0;
-          for (let y = 2; y < dh - 2; y += 2) {
-            tot++;
-            if (isFlatGray((y * dw + x) * 4)) gray++;
-          }
-          if (tot > 0 && gray / tot < 0.6) {
-            rx = x + 1;
-            break;
-          }
-          rx = x;
+        const isGray = (x, y) => {
+          const i = (y * dw + x) * 4;
+          return Math.abs(d[i] - 128) < 6 && Math.abs(d[i + 1] - 128) < 6 && Math.abs(d[i + 2] - 128) < 6;
+        };
+        let cr = 0;
+        for (let x = 0; x < dw; x++) {
+          let g = 0, n = 0;
+          for (let y = 0; y < dh; y += 4) { n++; if (isGray(x, y)) g++; }
+          if (n > 0 && g / n < 0.6) cr = x;
         }
-
-        let by = dh;
-        for (let y = dh - 1; y >= 1; y--) {
-          let gray = 0;
-          let tot = 0;
-          for (let x = 2; x < dw - 2; x += 2) {
-            tot++;
-            if (isFlatGray((y * dw + x) * 4)) gray++;
-          }
-          if (tot > 0 && gray / tot < 0.6) {
-            by = y + 1;
-            break;
-          }
-          by = y;
+        let cb = 0;
+        for (let y = 0; y < dh; y++) {
+          let g = 0, n = 0;
+          for (let x = 0; x < dw; x += 4) { n++; if (isGray(x, y)) g++; }
+          if (n > 0 && g / n < 0.6) cb = y;
         }
-
-        const cw = Math.round((rx * fw) / dw);
-        const ch = Math.round((by * fh) / dh);
+        const cw = Math.round((cr / dw) * fw);
+        const ch = Math.round((cb / dh) * fh);
         if (cw > fw * 0.2 && cw < fw * 0.92 && ch > fh * 0.2 && ch < fh * 0.92) {
-          const origRatio = fw / fh;
-          const cropRatio = cw / ch;
-          if (Math.abs(cropRatio - origRatio) < 0.25) {
-            return { cw, ch };
-          }
+          return { cw, ch };
         }
         return null;
       } catch (_) {
@@ -1926,32 +2420,23 @@
             }
             hevcBadAspectCount = 0;
           }
-          if ((hevcCropSampleCounter++ % 2 === 0) || hevcCropW > 0) {
-            const crop = detectHevcContentCrop(frame, iw, ih);
-            const now = performance.now();
-            if (crop) {
-              hevcCropHits++;
-              if (hevcCropHits >= 5) {
-                hevcCropW = crop.cw;
-                hevcCropH = crop.ch;
-                if (!hevcCollapseSince) hevcCollapseSince = now;
-                if (now - hevcCollapseSince > 1500 && now - hevcCollapsePliAt > 3000 && ws && ws.readyState === WebSocket.OPEN) {
-                  hevcCollapsePliAt = now;
-                  ws.send(JSON.stringify({ type: "keyframe" }));
-                }
-              }
-            } else {
-              hevcCropHits = 0;
-              hevcCropW = 0;
-              hevcCropH = 0;
-              hevcCollapseSince = 0;
-            }
+          // Her karede sıfır gecikmeli çözünürlük düşüşü (collapse) telafisi:
+          // gri dolguyu anında kırpıp tam ekrana yüksek kaliteli yumuşatmayla yayar.
+          const crop = detectHevcContentCrop(frame, iw, ih);
+          if (crop) {
+            hevcCropW = crop.cw;
+            hevcCropH = crop.ch;
+          } else {
+            hevcCropW = 0;
+            hevcCropH = 0;
           }
           drawSourceToCanvas(frame, iw, ih, hevcCropW, hevcCropH);
           const nowSnap = performance.now();
-          if (nowSnap - lastHevcSnapAt > 250 && typeof createImageBitmap === "function") {
+          if (nowSnap - lastHevcSnapAt > 220 && typeof createImageBitmap === "function") {
             lastHevcSnapAt = nowSnap;
-            createImageBitmap(canvas).then((b) => {
+            const srcW = hevcCropW > 0 ? hevcCropW : iw;
+            const srcH = hevcCropH > 0 ? hevcCropH : ih;
+            createImageBitmap(frame, 0, 0, srcW, srcH).then((b) => {
               if (lastHevcBitmap) {
                 try { lastHevcBitmap.close(); } catch (_) {}
               }
@@ -1976,6 +2461,7 @@
         hevcMeasuredFps = df / dt;
         fpsBadge.textContent = `${hevcMeasuredFps.toFixed(1)} FPS`;
         fpsBadge.className = "badge " + (hevcMeasuredFps >= 20 ? "ok" : hevcMeasuredFps >= 8 ? "warn" : "");
+        updateNetQualityIndicator(hevcMeasuredFps, parseInt(latBadge.textContent, 10) || 0);
       }
       if (hevcModeActive && sessionState === "running" && hevcFrameCount > 0 && !needsHevcKey && (now - hevcLastFrameAt) > 2500 && (now - hevcStallPliAt) > 3000) {
         hevcStallPliAt = now;
@@ -2006,6 +2492,8 @@
         lastHevcBitmap = null;
       }
       lastHevcSnapAt = 0;
+      hevcLockW = 0;
+      hevcLockH = 0;
       hevcCropW = 0;
       hevcCropH = 0;
       hevcCropHits = 0;
@@ -2190,6 +2678,7 @@
         fpsBadge.className = "badge " + (f >= 20 ? "ok" : f >= 8 ? "warn" : "");
       }
       latBadge.textContent = `${Math.round(st.latencyMs || 0)} ms`;
+      updateNetQualityIndicator(hevcModeActive ? hevcMeasuredFps : Number(st.fps || 0), st.latencyMs || 0);
 
       if (sessionState === "running") {
         setMirroringUiMode(true);
@@ -2428,33 +2917,60 @@
       await refreshDevices();
     });
 
+    function syncQualityPresetButtons() {
+      const q = qualitySelect.value;
+      const f = fpsLimitSelect.value;
+      document.querySelectorAll("#qualityPresets .preset-btn").forEach((btn) => {
+        const match = btn.dataset.q === q && (btn.dataset.fps === f || (btn.dataset.fps === "60" && f === "0"));
+        btn.classList.toggle("active", match);
+      });
+    }
+    document.querySelectorAll("#qualityPresets .preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        qualitySelect.value = btn.dataset.q;
+        fpsLimitSelect.value = btn.dataset.fps;
+        localStorage.setItem("usbmuxMirror.quality", qualitySelect.value);
+        localStorage.setItem("usbmuxMirror.maxFps", fpsLimitSelect.value);
+        syncQualityPresetButtons();
+        sendStreamConfig();
+      });
+    });
+
+    const borderlessChk = document.getElementById("borderlessChk");
+    function setBorderlessMode(enabled) {
+      document.body.classList.toggle("borderless-mode", !!enabled);
+      if (borderlessChk) borderlessChk.checked = !!enabled;
+      localStorage.setItem("usbmuxMirror.borderless", enabled ? "1" : "0");
+      requestAnimationFrame(fitCanvasToStage);
+    }
+    if (localStorage.getItem("usbmuxMirror.borderless") === "1") {
+      setBorderlessMode(true);
+    }
+    if (borderlessChk) {
+      borderlessChk.addEventListener("change", () => setBorderlessMode(borderlessChk.checked));
+    }
+
     qualitySelect.addEventListener("change", () => {
       localStorage.setItem("usbmuxMirror.quality", qualitySelect.value);
+      syncQualityPresetButtons();
       sendStreamConfig();
     });
 
     fpsLimitSelect.addEventListener("change", () => {
       localStorage.setItem("usbmuxMirror.maxFps", fpsLimitSelect.value);
+      syncQualityPresetButtons();
       sendStreamConfig();
     });
+    syncQualityPresetButtons();
 
     rotateBtn.addEventListener("click", () => {
       rotationDeg = (rotationDeg + 90) % 360;
-      if (hevcModeActive) {
-        if (canvas.width > 0 && canvas.height > 0) {
-          const prevW = canvas.width;
-          const prevH = canvas.height;
-          canvas.width = prevH;
-          canvas.height = prevW;
-          if (lastHevcBitmap) {
-            ctx.save();
-            ctx.translate(canvas.width / 2, canvas.height / 2);
-            ctx.rotate(Math.PI / 2);
-            ctx.drawImage(lastHevcBitmap, -prevW / 2, -prevH / 2, prevW, prevH);
-            ctx.restore();
-          }
-          fitCanvasToStage();
-        }
+      hevcLockW = 0;
+      hevcLockH = 0;
+      dispCssW = 0;
+      dispCssH = 0;
+      if (hevcModeActive && lastHevcBitmap) {
+        drawSourceToCanvas(lastHevcBitmap, lastHevcBitmap.width, lastHevcBitmap.height);
       } else if (lastBitmap) {
         renderBitmap();
       }
@@ -2610,6 +3126,9 @@
     }
 
     async function captureCurrentBitmap() {
+      if (hevcModeActive && lastHevcBitmap) {
+        return { bmp: await createImageBitmap(lastHevcBitmap), alreadyRotated: false };
+      }
       if (hevcModeActive && hasActiveScreen && canvas.width > 0) {
         return { bmp: await createImageBitmap(canvas), alreadyRotated: true };
       }
@@ -2649,8 +3168,9 @@
     async function saveCompressedScreenshot() {
       if (!hasActiveScreen && !lastFullPngBuf) return;
       snapBtn.disabled = true;
-      const origText = snapBtn.textContent;
-      snapBtn.textContent = "Hazırlanıyor...";
+      const snapLbl = snapBtn.querySelector(".btn-lbl");
+      const origText = snapLbl ? snapLbl.textContent : "İndir";
+      if (snapLbl) snapLbl.textContent = "Hazırlanıyor...";
       let bmp = null;
       try {
         const cap = await captureCurrentBitmap();
@@ -2695,7 +3215,7 @@
         showBanner("err", "Ekran görüntüsü kaydedilemedi: " + err);
       } finally {
         if (bmp) bmp.close();
-        snapBtn.textContent = origText;
+        if (snapLbl) snapLbl.textContent = origText;
         snapBtn.disabled = !hasActiveScreen;
       }
     }
@@ -2707,8 +3227,9 @@
         return;
       }
       copySnapBtn.disabled = true;
-      const origText = copySnapBtn.textContent;
-      copySnapBtn.textContent = "Kopyalanıyor...";
+      const copyLbl = copySnapBtn.querySelector(".btn-lbl");
+      const origText = copyLbl ? copyLbl.textContent : "Kopyala";
+      if (copyLbl) copyLbl.textContent = "Kopyalanıyor...";
       let bmp = null;
       try {
         const cap = await captureCurrentBitmap();
@@ -2731,7 +3252,7 @@
         showBanner("err", "Panoya görsel kopyalanamadı: " + err);
       } finally {
         if (bmp) bmp.close();
-        copySnapBtn.textContent = origText;
+        if (copyLbl) copyLbl.textContent = origText;
         copySnapBtn.disabled = !hasActiveScreen;
       }
     }
@@ -2835,13 +3356,38 @@
 
       const lines = st.recentLines || [];
       const nearBottom = (logPreview.scrollHeight - logPreview.scrollTop - logPreview.clientHeight) < 36;
+      const errRe = /\b(error|fault|exception|fatal|crash|assert)\b|<Error>|<Fault>/i;
+      const warnRe = /\b(warn|warning)\b|<Warning>/i;
+      let errCount = 0;
       if (lines.length > 0) {
-        logPreview.textContent = lines.join("\n");
+        const frag = document.createDocumentFragment();
+        for (const line of lines) {
+          const span = document.createElement("span");
+          let cls = "log-line";
+          if (errRe.test(line)) {
+            cls += " lvl-err";
+            errCount += 1;
+          } else if (warnRe.test(line)) {
+            cls += " lvl-warn";
+          }
+          span.className = cls;
+          span.textContent = line;
+          frag.appendChild(span);
+        }
+        logPreview.textContent = "";
+        logPreview.appendChild(frag);
         if (nearBottom) logPreview.scrollTop = logPreview.scrollHeight;
       } else if (buffered > 0) {
         logPreview.textContent = "Filtre ile eşleşen log satırı bulunamadı.";
       } else {
-        logPreview.textContent = 'iPhone canlı sistem logları burada görüntülenir. "Log Kaydını Başlat" butonuna tıklayıp test adımını çalıştırın, ardından "Logu İndir (.txt)" ile kaydedin.';
+        logPreview.textContent = 'Canlı sistem logları burada görünür. "Başlat" ile kaydı açabilirsiniz.';
+      }
+      const badgeVal = errCount > 99 ? "99+" : String(errCount);
+      for (const id of ["navLogErrBadge", "pillLogErrBadge"]) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        el.textContent = badgeVal;
+        el.style.display = errCount > 0 ? "inline-flex" : "none";
       }
 
       if (logRunning && !logPollTimer) {
@@ -3378,11 +3924,12 @@
       popSettings.classList.remove("open");
       pillPasteBtn.classList.remove("active");
       pillSettingsBtn.classList.remove("active");
+      if (stageSettingsBtn) stageSettingsBtn.classList.remove("active");
       floatingPill.classList.remove("pill-active");
     }
 
-    function positionPopoverUnderPill(popEl) {
-      const r = floatingPill.getBoundingClientRect();
+    function positionPopoverUnderEl(popEl, anchorEl) {
+      const r = anchorEl.getBoundingClientRect();
       popEl.style.visibility = "hidden";
       popEl.classList.add("open");
       const pw = popEl.offsetWidth || 290;
@@ -3395,6 +3942,10 @@
       popEl.style.left = `${Math.round(left)}px`;
       popEl.style.top = `${Math.round(top)}px`;
       popEl.style.visibility = "";
+    }
+
+    function positionPopoverUnderPill(popEl) {
+      positionPopoverUnderEl(popEl, floatingPill);
     }
 
     function togglePillPopover(popEl, btnEl) {
@@ -3432,6 +3983,22 @@
       requestAnimationFrame(fitCanvasToStage);
     }
 
+    if (placeholderStartBtn) {
+      placeholderStartBtn.addEventListener("click", () => startBtn.click());
+    }
+    if (stageSettingsBtn) {
+      stageSettingsBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const wasOpen = popSettings.classList.contains("open");
+        closePillPopovers();
+        if (!wasOpen) {
+          popSettingsSlot.appendChild(dockSettingsBox);
+          stageSettingsBtn.classList.add("active");
+          positionPopoverUnderEl(popSettings, stageSettingsBtn);
+        }
+      });
+    }
+
     pillPasteBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       togglePillPopover(popPaste, pillPasteBtn);
@@ -3451,8 +4018,7 @@
       pillLogsBtn.classList.toggle("active", logsSection.classList.contains("open"));
     });
     document.addEventListener("click", (ev) => {
-      if (!mirroringUiActive) return;
-      if (floatingPill.contains(ev.target) || popPaste.contains(ev.target) || popSettings.contains(ev.target)) return;
+      if (floatingPill.contains(ev.target) || popPaste.contains(ev.target) || popSettings.contains(ev.target) || (stageSettingsBtn && stageSettingsBtn.contains(ev.target))) return;
       closePillPopovers();
     });
 
@@ -3502,20 +4068,93 @@
       const handle = document.getElementById("splitHandle");
       if (!handle) return;
       const MIN = 320;
+      const pillOnTopBtn = document.getElementById("pillOnTopBtn");
+      const pillFitWinBtn = document.getElementById("pillFitWinBtn");
+      let isWinOnTop = false;
+      if (pillOnTopBtn) {
+        pillOnTopBtn.addEventListener("click", async () => {
+          isWinOnTop = !isWinOnTop;
+          pillOnTopBtn.classList.toggle("active", isWinOnTop);
+          try {
+            await fetch("/api/window/ontop", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ onTop: isWinOnTop }),
+            });
+          } catch (_) {}
+        });
+      }
+      if (pillFitWinBtn) {
+        pillFitWinBtn.addEventListener("click", async () => {
+          const cw = nativeFrameW > 0 ? nativeFrameW : ((canvas && canvas.width) ? canvas.width : 390);
+          const ch = nativeFrameH > 0 ? nativeFrameH : ((canvas && canvas.height) ? canvas.height : 844);
+          const targetH = Math.min(920, Math.max(660, window.innerHeight || 820));
+          const targetW = Math.round((targetH - 70) * (cw / ch)) + 48;
+          if (logsSection.classList.contains("open")) {
+            setLogsOpen(false);
+          }
+          try {
+            await fetch("/api/window/fit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ width: targetW, height: targetH }),
+            });
+          } catch (_) {}
+        });
+      }
+      document.addEventListener("keydown", (ev) => {
+        if (!mirroringUiActive) return;
+        const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        if (ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === "c") {
+          ev.preventDefault();
+          copySnapBtn.click();
+        } else if (ev.ctrlKey && ev.key.toLowerCase() === "s") {
+          ev.preventDefault();
+          snapBtn.click();
+        } else if (!ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key.toLowerCase() === "r") {
+          rotateBtn.click();
+        } else if (!ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key.toLowerCase() === "f") {
+          fullBtn.click();
+        } else if (!ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key.toLowerCase() === "b") {
+          setBorderlessMode(!document.body.classList.contains("borderless-mode"));
+        }
+      });
+
       const clamp = (v) => Math.min(Math.max(v, MIN), Math.max(MIN, window.innerWidth - 360));
+      const clampTopVh = (vh) => Math.min(Math.max(vh, 22), 78);
       const apply = (w) => document.body.style.setProperty("--split-left", `${Math.round(clamp(w))}px`);
-      const saved = parseFloat(localStorage.getItem("usbmuxMirror.splitLeft"));
-      if (!Number.isNaN(saved)) apply(saved);
+      const applyTop = (vh) => document.body.style.setProperty("--split-top", `${clampTopVh(vh).toFixed(1)}vh`);
+      const savedTop = parseFloat(localStorage.getItem("usbmuxMirror.splitTop") || "");
+      if (Number.isFinite(savedTop)) applyTop(savedTop);
       let dragging = false;
+      const isVerticalSplit = () => window.innerWidth < 960;
+      handle.addEventListener("dblclick", () => {
+        if (isVerticalSplit()) {
+          localStorage.removeItem("usbmuxMirror.splitTop");
+          document.body.style.setProperty("--split-top", "54vh");
+          requestAnimationFrame(fitCanvasToStage);
+          return;
+        }
+        splitManualSet = false;
+        autoFitSplitLeft(true);
+        requestAnimationFrame(fitCanvasToStage);
+      });
       handle.addEventListener("pointerdown", (e) => {
         dragging = true;
+        splitManualSet = true;
         handle.classList.add("dragging");
         handle.setPointerCapture(e.pointerId);
         e.preventDefault();
       });
       handle.addEventListener("pointermove", (e) => {
         if (!dragging) return;
-        apply(e.clientX);
+        if (isVerticalSplit()) {
+          const vh = (e.clientY / Math.max(1, window.innerHeight)) * 100;
+          applyTop(vh);
+        } else {
+          apply(e.clientX);
+        }
         fitCanvasToStage();
       });
       const endDrag = (e) => {
@@ -3525,11 +4164,348 @@
         if (e.pointerId !== undefined) {
           try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
         }
-        const cur = parseFloat(getComputedStyle(document.body).getPropertyValue("--split-left")) || 480;
-        localStorage.setItem("usbmuxMirror.splitLeft", String(Math.round(clamp(cur))));
+        if (isVerticalSplit()) {
+          const curVh = parseFloat(getComputedStyle(document.body).getPropertyValue("--split-top")) || 54;
+          localStorage.setItem("usbmuxMirror.splitTop", clampTopVh(curVh).toFixed(1));
+        } else {
+          const cur = parseFloat(getComputedStyle(document.body).getPropertyValue("--split-left")) || 480;
+          localStorage.setItem("usbmuxMirror.splitLeft", String(Math.round(clamp(cur))));
+        }
       };
       handle.addEventListener("pointerup", endDrag);
       handle.addEventListener("pointercancel", endDrag);
+    })();
+
+    (function initRecordingAndAnnotation() {
+      // --- 3.1 One-Click WebM Screen Recording ---
+      const pillRecBtn = document.getElementById("pillRecBtn");
+      const pillRecIcon = document.getElementById("pillRecIcon");
+      const pillRecTime = document.getElementById("pillRecTime");
+      let mediaRecorder = null;
+      let recChunks = [];
+      let recStartAt = 0;
+      let recTimer = null;
+
+      function fmtRecTime(ms) {
+        const s = Math.floor(ms / 1000);
+        const mm = String(Math.floor(s / 60)).padStart(2, "0");
+        const ss = String(s % 60).padStart(2, "0");
+        return `${mm}:${ss}`;
+      }
+      function stopRecording() {
+        if (recTimer) { clearInterval(recTimer); recTimer = null; }
+        if (mediaRecorder && mediaRecorder.state !== "inactive") {
+          try { mediaRecorder.stop(); } catch (_) {}
+        }
+        mediaRecorder = null;
+        if (pillRecBtn) pillRecBtn.classList.remove("rec-active");
+        if (pillRecTime) pillRecTime.style.display = "none";
+        if (pillRecIcon) pillRecIcon.style.display = "";
+      }
+      function startRecording() {
+        if (!canvas || !canvas.width || !canvas.height) return;
+        if (typeof canvas.captureStream !== "function" || typeof MediaRecorder === "undefined") {
+          showBanner("warn", "Bu tarayıcı/WebView video kaydını (MediaRecorder) desteklemiyor.");
+          return;
+        }
+        const mimeTypes = [
+          "video/webm;codecs=vp9",
+          "video/webm;codecs=vp8",
+          "video/webm",
+        ];
+        const mime = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+        try {
+          const stream = canvas.captureStream(30);
+          recChunks = [];
+          mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) recChunks.push(ev.data);
+          };
+          mediaRecorder.onstop = () => {
+            stream.getTracks().forEach((t) => t.stop());
+            if (!recChunks.length) return;
+            const blob = new Blob(recChunks, { type: mime || "video/webm" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+            a.href = url;
+            a.download = `iphone-kayit-${ts}.webm`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+          };
+          mediaRecorder.start(250);
+          recStartAt = Date.now();
+          if (pillRecBtn) pillRecBtn.classList.add("rec-active");
+          if (pillRecIcon) pillRecIcon.style.display = "none";
+          if (pillRecTime) {
+            pillRecTime.innerHTML = '<span class="rec-dot"></span> 00:00';
+            pillRecTime.style.display = "inline-flex";
+            pillRecTime.style.alignItems = "center";
+            pillRecTime.style.gap = "4px";
+          }
+          recTimer = setInterval(() => {
+            if (pillRecTime) {
+              pillRecTime.innerHTML = `<span class="rec-dot"></span> ${fmtRecTime(Date.now() - recStartAt)}`;
+            }
+          }, 500);
+        } catch (err) {
+          showBanner("err", `Video kaydı başlatılamadı: ${err}`);
+          stopRecording();
+        }
+      }
+      if (pillRecBtn) {
+        pillRecBtn.addEventListener("click", () => {
+          if (mediaRecorder && mediaRecorder.state === "recording") {
+            stopRecording();
+          } else {
+            startRecording();
+          }
+        });
+      }
+      window._stopCanvasRecording = stopRecording;
+
+      // --- 3.2 Quick Screenshot Annotation ---
+      const pillAnnotateBtn = document.getElementById("pillAnnotateBtn");
+      const annotateModal = document.getElementById("annotateModal");
+      const annotateCanvas = document.getElementById("annotateCanvas");
+      const annUndoBtn = document.getElementById("annUndoBtn");
+      const annClearBtn = document.getElementById("annClearBtn");
+      const annCopyBtn = document.getElementById("annCopyBtn");
+      const annDownBtn = document.getElementById("annDownBtn");
+      const annCloseBtn = document.getElementById("annCloseBtn");
+      if (!annotateCanvas || !annotateModal) return;
+      const actx = annotateCanvas.getContext("2d");
+      let baseImgCanvas = null;
+      let annTool = "rect";
+      let annColor = "#ef4444";
+      let annShapes = [];
+      let annDraft = null;
+      let annDrawing = false;
+
+      function drawArrow(ctx, x1, y1, x2, y2, lw) {
+        const head = Math.max(12, lw * 3.5);
+        const angle = Math.atan2(y2 - y1, x2 - x1);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+      }
+      function renderAnnotations() {
+        if (!baseImgCanvas) return;
+        actx.clearRect(0, 0, annotateCanvas.width, annotateCanvas.height);
+        actx.drawImage(baseImgCanvas, 0, 0);
+        const lw = Math.max(3, Math.round(annotateCanvas.width / 140));
+        const list = annDraft ? [...annShapes, annDraft] : annShapes;
+        for (const s of list) {
+          actx.strokeStyle = s.color;
+          actx.fillStyle = s.color;
+          actx.lineWidth = lw;
+          actx.lineCap = "round";
+          actx.lineJoin = "round";
+          if (s.type === "rect") {
+            actx.strokeRect(s.x1, s.y1, s.x2 - s.x1, s.y2 - s.y1);
+          } else if (s.type === "arrow") {
+            drawArrow(actx, s.x1, s.y1, s.x2, s.y2, lw);
+          } else if (s.type === "pen" && s.pts.length > 1) {
+            actx.beginPath();
+            actx.moveTo(s.pts[0][0], s.pts[0][1]);
+            for (let i = 1; i < s.pts.length; i++) actx.lineTo(s.pts[i][0], s.pts[i][1]);
+            actx.stroke();
+          }
+        }
+      }
+      function canvasPos(e) {
+        const r = annotateCanvas.getBoundingClientRect();
+        return [
+          ((e.clientX - r.left) / Math.max(1, r.width)) * annotateCanvas.width,
+          ((e.clientY - r.top) / Math.max(1, r.height)) * annotateCanvas.height,
+        ];
+      }
+      async function openAnnotate() {
+        if (!canvas || !canvas.width || !canvas.height) return;
+        let srcCanvas = canvas;
+        try {
+          const cap = await captureCurrentBitmap();
+          if (cap && cap.bmp) {
+            srcCanvas = buildSnapshotCanvas(cap.bmp, 1, cap.alreadyRotated);
+            try { cap.bmp.close(); } catch (_) {}
+          }
+        } catch (_) {}
+        baseImgCanvas = document.createElement("canvas");
+        baseImgCanvas.width = srcCanvas.width;
+        baseImgCanvas.height = srcCanvas.height;
+        baseImgCanvas.getContext("2d").drawImage(srcCanvas, 0, 0);
+        annotateCanvas.width = srcCanvas.width;
+        annotateCanvas.height = srcCanvas.height;
+        annShapes = [];
+        annDraft = null;
+        renderAnnotations();
+        annotateModal.classList.add("open");
+      }
+      if (pillAnnotateBtn) pillAnnotateBtn.addEventListener("click", openAnnotate);
+      document.querySelectorAll(".ann-tool").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          annTool = btn.dataset.tool;
+          document.querySelectorAll(".ann-tool").forEach((b) => b.classList.toggle("active", b === btn));
+        });
+      });
+      document.querySelectorAll("#annotateModal .swatch").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          annColor = btn.dataset.color;
+          document.querySelectorAll("#annotateModal .swatch").forEach((b) => b.classList.toggle("active", b === btn));
+        });
+      });
+      annotateCanvas.addEventListener("pointerdown", (e) => {
+        annDrawing = true;
+        annotateCanvas.setPointerCapture(e.pointerId);
+        const [x, y] = canvasPos(e);
+        annDraft = annTool === "pen"
+          ? { type: "pen", color: annColor, pts: [[x, y]] }
+          : { type: annTool, color: annColor, x1: x, y1: y, x2: x, y2: y };
+        renderAnnotations();
+      });
+      annotateCanvas.addEventListener("pointermove", (e) => {
+        if (!annDrawing || !annDraft) return;
+        const [x, y] = canvasPos(e);
+        if (annDraft.type === "pen") annDraft.pts.push([x, y]);
+        else { annDraft.x2 = x; annDraft.y2 = y; }
+        renderAnnotations();
+      });
+      const endAnn = (e) => {
+        if (!annDrawing) return;
+        annDrawing = false;
+        try { annotateCanvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (annDraft) { annShapes.push(annDraft); annDraft = null; }
+        renderAnnotations();
+      };
+      annotateCanvas.addEventListener("pointerup", endAnn);
+      annotateCanvas.addEventListener("pointercancel", endAnn);
+      annUndoBtn.addEventListener("click", () => { annShapes.pop(); renderAnnotations(); });
+      annClearBtn.addEventListener("click", () => { annShapes = []; renderAnnotations(); });
+      annCloseBtn.addEventListener("click", () => annotateModal.classList.remove("open"));
+      annotateModal.addEventListener("click", (e) => {
+        if (e.target === annotateModal) annotateModal.classList.remove("open");
+      });
+      annCopyBtn.addEventListener("click", () => {
+        annotateCanvas.toBlob(async (blob) => {
+          if (!blob) return;
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+            const prev = annCopyBtn.textContent;
+            annCopyBtn.textContent = "Kopyalandı ✓";
+            setTimeout(() => { annCopyBtn.textContent = prev; }, 1400);
+          } catch (err) {
+            showBanner("err", `Panoya kopyalanamadı: ${err}`);
+          }
+        }, "image/png");
+      });
+      annDownBtn.addEventListener("click", () => {
+        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const a = document.createElement("a");
+        a.href = annotateCanvas.toDataURL("image/png");
+        a.download = `iphone-isaretli-${ts}.png`;
+        a.click();
+      });
+    })();
+
+    (function initClipboardSyncAndHwButtons() {
+      const clipSyncPushBtn = document.getElementById("clipSyncPushBtn");
+      const clipSyncPullBtn = document.getElementById("clipSyncPullBtn");
+      const autoClipSyncChk = document.getElementById("autoClipSyncChk");
+      const clipSyncStatus = document.getElementById("clipSyncStatus");
+      let lastAutoPushed = "";
+
+      function setClipNote(msg) {
+        if (!clipSyncStatus) return;
+        clipSyncStatus.textContent = msg;
+        if (msg) setTimeout(() => { if (clipSyncStatus.textContent === msg) clipSyncStatus.textContent = ""; }, 2600);
+      }
+
+      async function pushPcClipboardToIphone(silent) {
+        try {
+          const text = await navigator.clipboard.readText();
+          if (!text) {
+            if (!silent) setClipNote("PC panosu boş.");
+            return;
+          }
+          if (silent && text === lastAutoPushed) return;
+          const res = await fetch("/api/paste", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text }),
+          });
+          const data = await res.json();
+          if (data.ok) {
+            lastAutoPushed = text;
+            if (!silent) setClipNote(`iPhone'a gönderildi (${text.length} karakter).`);
+          } else if (!silent) {
+            setClipNote(data.message || "Gönderilemedi.");
+          }
+        } catch (err) {
+          if (!silent) setClipNote("PC panosuna erişilemedi.");
+        }
+      }
+
+      async function pullIphoneClipboardToPc() {
+        try {
+          setClipNote("iPhone panosu çekiliyor...");
+          const res = await fetch("/api/shake/clipboard/pull", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ udid: selectedUdid() || "" }),
+          });
+          const data = await res.json();
+          const text = data.text || data.preview || "";
+          if (!data.ok || !text) {
+            setClipNote(data.message || "iPhone panosu boş veya alınamadı.");
+            return;
+          }
+          await navigator.clipboard.writeText(text);
+          lastAutoPushed = text;
+          setClipNote(`PC panosuna kopyalandı (${text.length} karakter).`);
+        } catch (err) {
+          setClipNote("iPhone panosu çekilemedi.");
+        }
+      }
+
+      if (clipSyncPushBtn) clipSyncPushBtn.addEventListener("click", () => pushPcClipboardToIphone(false));
+      if (clipSyncPullBtn) clipSyncPullBtn.addEventListener("click", pullIphoneClipboardToPc);
+      if (autoClipSyncChk) {
+        autoClipSyncChk.checked = localStorage.getItem("usbmuxMirror.autoClipSync") === "1";
+        autoClipSyncChk.addEventListener("change", () => {
+          localStorage.setItem("usbmuxMirror.autoClipSync", autoClipSyncChk.checked ? "1" : "0");
+        });
+      }
+      window.addEventListener("focus", () => {
+        if (sessionState === "running" && autoClipSyncChk && autoClipSyncChk.checked) {
+          pushPcClipboardToIphone(true);
+        }
+      });
+
+      // Virtual Hardware Buttons
+      document.querySelectorAll("#hwBar button[data-hw]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const action = btn.dataset.hw;
+          btn.disabled = true;
+          try {
+            const res = await fetch("/api/hardware-button", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action }),
+            });
+            const data = await res.json();
+            if (!data.ok && data.message) showBanner("warn", data.message);
+          } catch (_) {} finally {
+            btn.disabled = false;
+          }
+        });
+      });
     })();
 
     window.addEventListener("pagehide", notifyWindowClosing);

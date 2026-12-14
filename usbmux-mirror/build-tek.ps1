@@ -8,6 +8,7 @@ $ddiDir = Join-Path $appDir "ddi\Xcode_iOS_DDI_Personalized"
 $webDir = Join-Path $appDir "web"
 $entryPy = Join-Path $appDir "app_main.py"
 $versionFile = Join-Path $appDir "version_info.txt"
+$iconFile = Join-Path $appDir "app.ico"
 
 if (-not (Test-Path $pythonExe)) {
     Write-Error "Python sanal ortami bulunamadi: $pythonExe"
@@ -31,6 +32,7 @@ $pyInstallerArgs = @(
     "--onedir",
     "--noupx",
     "--name", "iPhoneYansitici",
+    "--icon", $iconFile,
     "--version-file", $versionFile,
     "--paths", $appDir,
     "--add-data", "$webDir;web"
@@ -48,17 +50,20 @@ $tempDistDir = Join-Path $env:TEMP "iPhoneYansitici-dist"
 $excludes = @(
     "IPython", "jedi", "av", "fastapi", "uvicorn", "starlette",
     "matplotlib", "scipy", "numpy", "asgiwebdav",
-    "pycrashreport", "pyiosbackup", "pykdebugparser", "gpxpy"
+    "pycrashreport", "pyiosbackup", "pykdebugparser", "gpxpy",
+    "tkinter", "_tkinter", "dev_mode_tool"
 )
 foreach ($mod in $excludes) {
     $pyInstallerArgs += @("--exclude-module", $mod)
 }
 
 $pyInstallerArgs += @(
-    "--hidden-import", "dev_mode_tool",
     "--hidden-import", "server",
-    "--hidden-import", "tkinter",
-    "--hidden-import", "tkinter.ttk",
+    "--hidden-import", "webview",
+    "--hidden-import", "clr",
+    "--collect-all", "webview",
+    "--collect-all", "clr_loader",
+    "--collect-all", "pythonnet",
     "--hidden-import", "pystray._win32",
     "--hidden-import", "PIL.Image",
     "--hidden-import", "PIL.ImageDraw",
@@ -102,13 +107,9 @@ if (-not (Test-Path $builtDir)) {
 $shareDir = Join-Path $rootDir "Paylasim"
 New-Item -ItemType Directory -Force -Path $shareDir | Out-Null
 $finalDir = Join-Path $shareDir "iPhoneYansitici"
-if (Test-Path $finalDir) {
-    Remove-Item -Path $finalDir -Recurse -Force
-}
-Copy-Item -Path $builtDir -Destination $finalDir -Recurse -Force
 
-# Post-build prune: kullanilmayan PIL codec/font .pyd, Tcl/Tk locale/tzdata, __pycache__ ve exclude edilmis .dist-info temizligi
-$internalDir = Join-Path $finalDir "_internal"
+# Post-build prune (%TEMP% icinde, OneDrive kilidinden etkilenmeden):
+$internalDir = Join-Path $builtDir "_internal"
 if (Test-Path $internalDir) {
     $pilDir = Join-Path $internalDir "PIL"
     if (Test-Path $pilDir) {
@@ -135,29 +136,20 @@ if (Test-Path $internalDir) {
     } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$mirrorBat = @"
-@echo off
-cd /d "%~dp0iPhoneYansitici"
-if not exist "iPhoneYansitici.exe" (
-  echo [HATA] iPhoneYansitici klasoru bulunamadi. ZIP'in tamamini cikarin.
-  pause
-  exit /b 1
-)
-start "" "iPhoneYansitici.exe" %*
-"@
-Set-Content -Path (Join-Path $shareDir "iPhone-Yansitici.bat") -Value $mirrorBat -Encoding ASCII
+New-Item -ItemType Directory -Force -Path $finalDir | Out-Null
+$null = robocopy $builtDir $finalDir /MIR /R:3 /W:1 /NFL /NDL /NJH /NJS
+if ($LASTEXITCODE -ge 8) {
+    Write-Error "Paylasim\iPhoneYansitici guncellenemedi (uygulama aciksa kapatip tekrar deneyin). Robocopy kod: $LASTEXITCODE"
+    exit 1
+}
 
-$devBat = @"
-@echo off
-cd /d "%~dp0iPhoneYansitici"
-if not exist "iPhoneYansitici.exe" (
-  echo [HATA] iPhoneYansitici klasoru bulunamadi. ZIP'in tamamini cikarin.
-  pause
-  exit /b 1
-)
-start "" "iPhoneYansitici.exe" --devmode %*
-"@
-Set-Content -Path (Join-Path $shareDir "Gelistirici-Modu.bat") -Value $devBat -Encoding ASCII
+# Eski .bat / araclar kalabaligini temizle — sadece ana uygulama kalsin
+foreach ($oldItem in @("iPhone-Yansitici.bat", "Gelistirici-Modu.bat", "Tanilama.bat", "araclar")) {
+    $oldPath = Join-Path $shareDir $oldItem
+    if (Test-Path $oldPath) {
+        Remove-Item -Path $oldPath -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 $totalBytes = (Get-ChildItem -Path $finalDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $exeItem = Get-Item (Join-Path $finalDir "iPhoneYansitici.exe")

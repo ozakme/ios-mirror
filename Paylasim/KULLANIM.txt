@@ -1,26 +1,16 @@
-=== iPhone USB Yansıtıcı — Kısa Kullanım ve Sorun Giderme Rehberi ===
+=== iPhone USB Yansıtıcı (Kurumsal Masaüstü Sürümü) ===
 
-1) NORMAL KULLANIM (ŞİRKET PC)
-- Bilgisayarda klasik masaüstü iTunes kurulu olmalıdır (Admin izni gerekmez).
-- "iPhone-Yansitici.bat" dosyasını açın (veya iPhoneYansitici\iPhoneYansitici.exe).
-- iPhoneYansitici klasörünü bütün olarak kopyalayın; _internal klasörü silinmemeli.
-- Ekran Görüntüsü: "Ekran Görüntüsü İndir" küçültülmüş .jpg dosyasını indirir; "Ekran Görüntüsü Kopyala" görüntüyü doğrudan panoya kopyalar (Ctrl+V yapabilirsiniz).
-- Shake Log / Cihaz Logu: Alt paneldeki "Shake Log" sekmesinden "iPhone Panosundan Al" veya "Log Dosyalarını Tara" ile tarihli .txt alabilirsiniz.
+1. BAŞLATMA
+   - `iPhoneYansitici\iPhoneYansitici.exe` dosyasına doğrudan çift tıklayın.
+   - Uygulama doğrudan yerel Windows masaüstü penceresi (WebView2) olarak açılır;
+     harici web tarayıcısı, .bat veya PowerShell betiği başlatmaz.
+   - Pencereyi kapattığınızda uygulama ve yerel sunucu tamamen kapanır.
 
-2) TELEFONDA GELİŞTİRİCİ MODU GÖRÜNMÜYORSA
-- Telefon kilidini açıp "Bu Bilgisayara Güven" onayını verin.
-- "Gelistirici-Modu.bat" dosyasını açıp "Geliştirici Modunu Telefonda Göster" butonuna basın.
-- Telefonda Ayarlar uygulamasını arka plandan yukarı kaydırarak tamamen kapatıp yeniden açın -> Gizlilik ve Güvenlik -> en altta "Geliştirici Modu" görünür. Açıp telefonu yeniden başlatın.
+2. GELİŞTİRİCİ MODU VE TANILAMA (UYGULAMA İÇİNE GÖMÜLÜ)
+   - Üst menüdeki "Geliştirici" butonundan iPhone'da Geliştirici Modu'nu görünür yapabilirsiniz.
+   - Üst menüdeki "Cihaz" butonundan "Bağlantı Tanıla" ve "Rapor İndir" araçlarını kullanabilirsiniz.
+   - Tüm tanılama kontrolleri saf Python / salt okunur Windows API ile çalışır (PowerShell/CMD çağrısı yoktur).
 
-3) WINDOWS "TAŞINABİLİR AYGIT" GÖRÜYOR AMA PROGRAM CİHAZI BULAMIYORSA
-- Program içindeki "Bağlantı Tanıla" butonuna basın (sorunu otomatik gösterir).
-- Microsoft Store'daki "Apple Devices" yerine Apple'ın klasik masaüstü iTunes uygulamasını kurun/onarın.
-- Veya Aygıt Yöneticisi -> Taşınabilir Aygıtlar -> Apple iPhone -> Sağ tık -> Sürücüyü Güncelle ->
-  "C:\Program Files\Common Files\Apple\Mobile Device Support\Drivers\usbaapl64.inf" yolunu seçin.
-- Farklı USB portu veya veri destekli kablo ile deneyip telefonda "Bu Bilgisayara Güven" onayı verin.
-- Gerekirse program içinden "Tanı Raporu İndir (.txt)" deyip oluşan raporu paylaşın.
-
-4) PROGRAM HİÇ AÇILMIYORSA ("Yine de çalıştır" deseniz bile)
-- Bu klasördeki "Tanilama.bat" dosyasına çift tıklayın.
-- Oluşan "tani-raporu-*.txt" dosyasını paylaşın (Akıllı Uygulama Denetimi / şirket ilkesi / indirilen dosya engeli veya tarayıcı sorununu net gösterir).
-- Eğer bu bilgisayarda Windows Akıllı Uygulama Denetimi (Hata 4551) imzasız .exe'yi engelliyorsa şirket IT onayı olmadan .exe çalışmaz; kurulu Python ortamı varsa ana klasördeki "Start-UsbmuxMirror.bat" üzerinden çalıştırılabilir.
+3. NOTLAR
+   - `iPhoneYansitici` klasörünü `_internal` alt klasörüyle birlikte taşıyın.
+   - İlk kurulumda iPhone'u USB ile bağlayıp "Bu Bilgisayara Güven" onayını verin.

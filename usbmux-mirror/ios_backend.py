@@ -116,6 +116,9 @@ from pymobiledevice3.remote.core_device.screen_stream import (
 )
 from pymobiledevice3.remote.core_device.hid_service import (
     DIGITIZER_SURFACE_MAIN_TOUCHSCREEN,
+    HID_BUTTON_STATE_DOWN,
+    HID_BUTTON_STATE_UP,
+    IndigoHIDService,
     TOUCHSCREEN_STATE_CONTACT,
     TOUCHSCREEN_STATE_RELEASE,
     UniversalHIDServiceService,
@@ -1990,86 +1993,218 @@ def diagnose_windows_usb_sync() -> dict[str, Any]:
     if sys.platform != "win32":
         return result
 
-    ps_script = r"""
-$ErrorActionPreference = 'SilentlyContinue'
-$sac = $null
-try {
-    $ci = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name 'VerifiedAndReputablePolicyState'
-    if ($null -ne $ci) { $sac = [int]$ci.VerifiedAndReputablePolicyState }
-} catch {}
-
-$svcs = @(Get-Service -Name '*Apple*','*iTunes*','*Bonjour*' | ForEach-Object {
-    [ordered]@{ Name = $_.Name; DisplayName = $_.DisplayName; Status = [string]$_.Status; StartType = [string]$_.StartType }
-})
-
-$procs = @(Get-Process -Name 'AppleMobileDevice*','iTunes*','AppleDevices*' | ForEach-Object {
-    [ordered]@{ Name = $_.ProcessName; Id = [int]$_.Id }
-})
-
-$drvDetails = @()
-if (Test-Path "$env:WINDIR\System32\drivers\usbaapl64.sys") {
-    $drvDetails += 'usbaapl64.sys'
-}
-foreach ($drv in @(Get-CimInstance Win32_SystemDriver -Filter "Name='USBAAPL64' OR Name='AppleLowerFilter' OR Name='AppleKmdfFilter'")) {
-    if ($drv.Name -and ($drvDetails -notcontains $drv.Name)) {
-        $drvDetails += [string]$drv.Name
-    }
-}
-$repoRoot = Join-Path $env:WINDIR 'System32\DriverStore\FileRepository'
-foreach ($dir in @(Get-ChildItem $repoRoot -Directory | Where-Object { $_.Name -match '^(appleusb\.inf_|usbaapl)' })) {
-    $tag = if ($dir.Name -match '^appleusb') { 'AppleUSB.inf' } else { 'usbaapl64.inf' }
-    if ($drvDetails -notcontains $tag) {
-        $drvDetails += $tag
-    }
-}
-$driverExists = ($drvDetails.Count -gt 0)
-$driverDetailText = if ($driverExists) { ($drvDetails -join ' / ') } else { 'Yok' }
-
-$pnpAll = @(Get-CimInstance Win32_PnPEntity -Filter "PNPDeviceID LIKE '%VID_05AC%'")
-$devs = @()
-foreach ($d in $pnpAll) {
-    $id = [string]$d.PNPDeviceID
-    $cls = [string]$d.PNPClass
-    $nm = [string]$d.Name
-    if (($id -match 'PID_12') -or ($cls -eq 'WPD') -or ($nm -match 'iPhone|iPad|Apple Mobile Device')) {
-        $devs += [ordered]@{
-            Name = $nm
-            PNPClass = $cls
-            Status = [string]$d.Status
-            ConfigManagerErrorCode = $d.ConfigManagerErrorCode
-            Service = [string]$d.Service
-            PNPDeviceID = $id
-        }
-    }
-}
-
-[ordered]@{
-    smartAppControl = $sac
-    services = $svcs
-    processes = $procs
-    usbaapl64Installed = [bool]$driverExists
-    appleUsbDriverDetail = $driverDetailText
-    appleMobileDevices = $devs
-} | ConvertTo-Json -Depth 4 -Compress
-"""
     try:
-        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=6.0,
-            creationflags=creation_flags,
+        import ctypes
+        import winreg
+
+        # 1. Akıllı Uygulama Denetimi (SAC)
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SYSTEM\CurrentControlSet\Control\CI\Policy",
+                0,
+                winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+            ) as ci_key:
+                sac_val, _ = winreg.QueryValueEx(ci_key, "VerifiedAndReputablePolicyState")
+                result["smartAppControl"] = int(sac_val)
+        except Exception:
+            result["smartAppControl"] = None
+
+        # 2. TEMP yazılabilirlik ve Zone.Identifier (Mark of the Web) kontrolü
+        temp_ok = False
+        try:
+            fd, tpath = tempfile.mkstemp(prefix="mirror_probe_", suffix=".tmp")
+            os.close(fd)
+            with contextlib.suppress(OSError):
+                os.remove(tpath)
+            temp_ok = True
+        except Exception:
+            temp_ok = False
+        result["tempWritable"] = temp_ok
+        result["zoneIdentifier"] = (
+            os.path.exists(f"{sys.executable}:Zone.Identifier")
+            if getattr(sys, "frozen", False)
+            else False
         )
-        stdout = (proc.stdout or "").strip()
-        if stdout:
-            parsed = json.loads(stdout)
-            if isinstance(parsed, dict):
-                result.update(parsed)
-        elif proc.stderr:
-            result["probeError"] = proc.stderr.strip()[:300]
+
+        # 3. Apple / iTunes / Bonjour Windows Hizmetleri (salt okunur winreg + SC_MANAGER_CONNECT)
+        services: list[dict[str, Any]] = []
+        try:
+            advapi = ctypes.windll.advapi32
+            advapi.OpenSCManagerW.restype = ctypes.c_void_p
+            advapi.OpenSCManagerW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            advapi.OpenServiceW.restype = ctypes.c_void_p
+            advapi.OpenServiceW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            advapi.CloseServiceHandle.argtypes = [ctypes.c_void_p]
+
+            class _ServiceStatus(ctypes.Structure):
+                _fields_ = [
+                    ("dwServiceType", ctypes.c_uint32),
+                    ("dwCurrentState", ctypes.c_uint32),
+                    ("dwControlsAccepted", ctypes.c_uint32),
+                    ("dwWin32ExitCode", ctypes.c_uint32),
+                    ("dwServiceSpecificExitCode", ctypes.c_uint32),
+                    ("dwCheckPoint", ctypes.c_uint32),
+                    ("dwWaitHint", ctypes.c_uint32),
+                ]
+
+            advapi.QueryServiceStatus.restype = ctypes.c_int
+            advapi.QueryServiceStatus.argtypes = [ctypes.c_void_p, ctypes.POINTER(_ServiceStatus)]
+            status_map = {1: "Stopped", 2: "StartPending", 3: "StopPending", 4: "Running"}
+            start_map = {0: "Boot", 1: "System", 2: "Automatic", 3: "Manual", 4: "Disabled"}
+
+            scm = advapi.OpenSCManagerW(None, None, 0x0001)  # SC_MANAGER_CONNECT (yönetici gerekmez)
+            try:
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    r"SYSTEM\CurrentControlSet\Services",
+                    0,
+                    winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+                ) as svc_root:
+                    idx = 0
+                    while True:
+                        try:
+                            name = winreg.EnumKey(svc_root, idx)
+                            idx += 1
+                        except OSError:
+                            break
+                        lname = name.lower()
+                        if not any(tok in lname for tok in ("apple", "itunes", "bonjour")):
+                            continue
+                        try:
+                            with winreg.OpenKey(svc_root, name, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as sub:
+                                try:
+                                    disp, _ = winreg.QueryValueEx(sub, "DisplayName")
+                                except OSError:
+                                    disp = name
+                                try:
+                                    start_code, _ = winreg.QueryValueEx(sub, "Start")
+                                except OSError:
+                                    start_code = None
+                            state_str = "Unknown"
+                            if scm:
+                                hsvc = advapi.OpenServiceW(scm, name, 0x0004)  # SERVICE_QUERY_STATUS
+                                if hsvc:
+                                    try:
+                                        st = _ServiceStatus()
+                                        if advapi.QueryServiceStatus(hsvc, ctypes.byref(st)):
+                                            state_str = status_map.get(st.dwCurrentState, f"State({st.dwCurrentState})")
+                                    finally:
+                                        advapi.CloseServiceHandle(hsvc)
+                            services.append({
+                                "Name": name,
+                                "DisplayName": str(disp),
+                                "Status": state_str,
+                                "StartType": start_map.get(start_code, str(start_code or "")),
+                            })
+                        except Exception:
+                            pass
+            finally:
+                if scm:
+                    advapi.CloseServiceHandle(scm)
+        except Exception:
+            pass
+        result["services"] = services
+        result["processes"] = []
+
+        # 4. Apple USB Sürücüsü (usbaapl64.sys / AppleUSB.inf)
+        drv_details: list[str] = []
+        windir = Path(os.environ.get("WINDIR") or r"C:\Windows")
+        if (windir / "System32" / "drivers" / "usbaapl64.sys").is_file():
+            drv_details.append("usbaapl64.sys")
+        for drv_name in ("USBAAPL64", "AppleLowerFilter", "AppleKmdfFilter"):
+            try:
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    rf"SYSTEM\CurrentControlSet\Services\{drv_name}",
+                    0,
+                    winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+                ):
+                    if drv_name not in drv_details:
+                        drv_details.append(drv_name)
+            except OSError:
+                pass
+        repo_root = windir / "System32" / "DriverStore" / "FileRepository"
+        if repo_root.is_dir():
+            with contextlib.suppress(OSError):
+                for entry in repo_root.iterdir():
+                    if not entry.is_dir():
+                        continue
+                    el = entry.name.lower()
+                    if el.startswith("appleusb.inf_"):
+                        if "AppleUSB.inf" not in drv_details:
+                            drv_details.append("AppleUSB.inf")
+                    elif el.startswith("usbaapl"):
+                        if "usbaapl64.inf" not in drv_details:
+                            drv_details.append("usbaapl64.inf")
+        result["usbaapl64Installed"] = bool(drv_details)
+        result["appleUsbDriverDetail"] = " / ".join(drv_details) if drv_details else "Yok"
+
+        # 5. Kayıtlı Apple USB Cihazları (VID_05AC — salt okunur Enum\USB)
+        devs: list[dict[str, Any]] = []
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SYSTEM\CurrentControlSet\Enum\USB",
+                0,
+                winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+            ) as usb_root:
+                u_idx = 0
+                while True:
+                    try:
+                        sub_name = winreg.EnumKey(usb_root, u_idx)
+                        u_idx += 1
+                    except OSError:
+                        break
+                    if "vid_05ac" not in sub_name.lower():
+                        continue
+                    try:
+                        with winreg.OpenKey(usb_root, sub_name, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as dev_key:
+                            i_idx = 0
+                            while True:
+                                try:
+                                    inst_name = winreg.EnumKey(dev_key, i_idx)
+                                    i_idx += 1
+                                except OSError:
+                                    break
+                                try:
+                                    with winreg.OpenKey(dev_key, inst_name, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as ik:
+                                        try:
+                                            desc, _ = winreg.QueryValueEx(ik, "DeviceDesc")
+                                        except OSError:
+                                            desc = ""
+                                        try:
+                                            cls, _ = winreg.QueryValueEx(ik, "Class")
+                                        except OSError:
+                                            cls = ""
+                                        try:
+                                            svc, _ = winreg.QueryValueEx(ik, "Service")
+                                        except OSError:
+                                            svc = ""
+                                    desc_s = str(desc)
+                                    if ";" in desc_s:
+                                        desc_s = desc_s.rsplit(";", 1)[-1]
+                                    cls_s = str(cls)
+                                    if (
+                                        "pid_12" in sub_name.lower()
+                                        or cls_s.upper() == "WPD"
+                                        or any(k in desc_s.lower() for k in ("iphone", "ipad", "apple mobile device"))
+                                    ):
+                                        devs.append({
+                                            "Name": desc_s or sub_name,
+                                            "PNPClass": cls_s,
+                                            "Status": "OK",
+                                            "ConfigManagerErrorCode": 0,
+                                            "Service": str(svc),
+                                            "PNPDeviceID": f"USB\\{sub_name}\\{inst_name}",
+                                        })
+                                except Exception:
+                                    pass
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        result["appleMobileDevices"] = devs
     except Exception as err:
         result["probeError"] = f"{type(err).__name__}: {err}"
     return result
@@ -2303,6 +2438,7 @@ def build_diagnostics_report_txt(diag: dict[str, Any]) -> tuple[str, str, bytes]
         f"İşletim Sistemi: {diag.get('os')}",
         f"Çalışma Modu: {'EXE (Paketli)' if diag.get('frozen') else 'Python'} | Python {diag.get('python')}",
         f"Akıllı Uygulama Denetimi (SAC): {sac_label}",
+        f"TEMP Klasörü Yazılabilir: {'EVET' if win.get('tempWritable', True) else 'HAYIR'} | Zone.Identifier: {'VAR' if win.get('zoneIdentifier') else 'Yok'}",
         f"iTunes usbmuxd Portu (127.0.0.1:27015): {'AÇIK' if diag.get('usbmuxPortOpen') else 'KAPALI'}",
         f"Apple USB Sürücüsü (AppleUSB.inf / usbaapl64.sys): {'EVET (' + str(win.get('appleUsbDriverDetail') or 'Kurulu') + ')' if win.get('usbaapl64Installed') else 'HAYIR'}",
         "",
@@ -2834,6 +2970,8 @@ class MirrorSession:
         self._frame_listener_modes: dict[Callable[[bytes], None], str] = {}
         self._status_listeners: set[Callable[[dict[str, Any]], Awaitable[None]]] = set()
         self._hid: Optional[_GuardedUniversalHIDService] = None
+        self._indigo: Optional[IndigoHIDService] = None
+        self._indigo_lock = asyncio.Lock()
         self._rsd: Any = None
         self._clipboard_lock = asyncio.Lock()
         self._touch_service_id: int = DIGITIZER_SURFACE_MAIN_TOUCHSCREEN
@@ -2853,6 +2991,7 @@ class MirrorSession:
         self._rtp_last_ts: int = 0
         self._rtp_cur_frame_pkts: int = 0
         self._rtp_last_frame_pkts: int = 0
+        self._pli_tasks: set[asyncio.Task] = set()
 
     def set_max_fps(self, fps: int) -> int:
         clamped = max(0, min(60, int(fps)))
@@ -2907,22 +3046,26 @@ class MirrorSession:
     def _any_hevc_listener(self) -> bool:
         return any(self._frame_listener_modes.get(fn, "image") == "hevc" for fn in self._frame_listeners)
 
-    def request_hevc_keyframe(self, force: bool = False) -> None:
+    def request_hevc_keyframe(self, force: bool = False) -> bool:
         # Not: art arda gönderilen PLI'ler cihaz kodlayıcısını kilitleyip akışı
         # tamamen durdurabiliyor. Bu yüzden "force" istekleri bile sert bir alt
         # sınıra tabidir; yoksa istemci hata döngüsü PLI fırtınasına dönüşür.
         now = time.monotonic()
-        min_interval = 0.2 if force else 0.7
+        min_interval = 0.25 if force else 0.65
         if (now - self._last_pli_at) < min_interval:
-            return
+            return False
         transport = self._rtcp_transport
         dest = self._rtcp_dest
         if transport is None or dest is None or not self._local_ssrc or not self._remote_ssrc:
-            return
+            return False
         self._last_pli_at = now
         pli = self._build_rtcp_pli()
         with contextlib.suppress(Exception):
-            asyncio.create_task(transport.sendto(pli, *dest))
+            t = asyncio.create_task(transport.sendto(pli, *dest))
+            self._pli_tasks.add(t)
+            t.add_done_callback(self._pli_tasks.discard)
+            return True
+        return False
 
     def _build_rtcp_sdes(self, ssrc: int) -> bytes:
         return struct.pack(
@@ -3096,6 +3239,10 @@ class MirrorSession:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await asyncio.wait_for(task, timeout=6.0)
         self._hid = None
+        if self._indigo is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(self._indigo.close(), timeout=1.5)
+        self._indigo = None
         self._rsd = None
         self._last_frame_bytes = None
         self._hevc_ready = False
@@ -3131,6 +3278,49 @@ class MirrorSession:
                 touchMessage=f"{self._via} dokunma oturumu kapandı; ekran yansıtma devam ediyor.",
             )
             return False
+
+    async def press_hardware_button(self, action: str) -> dict[str, Any]:
+        """Gerçek iOS donanım tuşu (IndigoHIDService: home / switcher / lock / vol_up / vol_down)."""
+        act = (action or "").strip().lower()
+        button_map: dict[str, tuple[int, int, float]] = {
+            "home": (0x0C, 0x40, 0.05),
+            "lock": (0x0C, 0x30, 0.50),
+            "vol_up": (0x0C, 0xE9, 0.05),
+            "vol_down": (0x0C, 0xEA, 0.05),
+        }
+        if act != "switcher" and act not in button_map:
+            return {"ok": False, "message": f"Bilinmeyen tuş: {action}"}
+        rsd = self._rsd
+        if rsd is None or self._stats.state != "running":
+            return {"ok": False, "message": "Aktif yansıtma oturumu yok."}
+        try:
+            async with self._indigo_lock:
+                if self._indigo is None:
+                    indigo = IndigoHIDService(rsd)
+                    await asyncio.wait_for(indigo.__aenter__(), timeout=4.0)
+                    self._indigo = indigo
+                indigo = self._indigo
+                if act == "switcher":
+                    # Uygulama Değiştirici: IndigoHID üzerinden çift Home basışı (Face ID cihazlarda da çalışır)
+                    for i in range(2):
+                        await asyncio.wait_for(indigo.send_button(0x0C, 0x40, HID_BUTTON_STATE_DOWN), timeout=2.0)
+                        await asyncio.sleep(0.05)
+                        await asyncio.wait_for(indigo.send_button(0x0C, 0x40, HID_BUTTON_STATE_UP), timeout=2.0)
+                        if i == 0:
+                            await asyncio.sleep(0.08)
+                else:
+                    usage_page, usage_code, hold_s = button_map[act]
+                    await asyncio.wait_for(indigo.send_button(usage_page, usage_code, HID_BUTTON_STATE_DOWN), timeout=2.0)
+                    await asyncio.sleep(hold_s)
+                    await asyncio.wait_for(indigo.send_button(usage_page, usage_code, HID_BUTTON_STATE_UP), timeout=2.0)
+            return {"ok": True, "action": act}
+        except Exception as err:
+            log.warning("IndigoHID donanım tuşu (%s) gönderilemedi: %s", act, err)
+            if self._indigo is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(self._indigo.close(), timeout=1.0)
+                self._indigo = None
+            return {"ok": False, "message": f"Donanım tuşu gönderilemedi: {err}"}
 
     async def paste_text(self, text: str) -> dict[str, Any]:
         rsd = self._rsd
@@ -3174,14 +3364,83 @@ class MirrorSession:
         display = None
         stream_session_id = None
         try:
+            stream_session_id = uuid.uuid4()
+            sender_ip = rsd.service.address[0]
+
+            # Xcode Mirror uyumluluğu: aynı client_session_id ile eşlikçi ses oturumu açmak,
+            # iOS coredeviced/AVConference medya yöneticisinin video kodlayıcısını ikinci sınıf
+            # tekil istemci sayıp hızlı geçişlerde bit hızını kısmasını önler.
+            try:
+                audio_svc = DisplayService(rsd)
+                await asyncio.wait_for(audio_svc.__aenter__(), timeout=4.0)
+                owned_resources.append(("service", audio_svc))
+                audio_transport, audio_recv_ip = open_media_receiver(audio_svc, (2 * 1024 * 1024, 1 * 1024 * 1024))
+                owned_resources.append(("socket", audio_transport))
+                aud_ans = await asyncio.wait_for(
+                    audio_svc.start_audio_stream(
+                        receiver_ip=audio_recv_ip,
+                        receiver_port=audio_transport.port,
+                        sender_ip=sender_ip,
+                        client_session_id=stream_session_id,
+                    ),
+                    timeout=4.0,
+                )
+                owned_resources.append(("display_stop", (audio_svc, stream_session_id)))
+                aud_cfg = (aud_ans or {}).get("connection", {}).get("streamConfig", {}) if isinstance(aud_ans, dict) else {}
+                aud_src_port = int(aud_cfg.get("SourcePort", 0) or 0)
+                aud_local_ssrc = int(aud_cfg.get("RemoteSSRC", 0) or 0)
+                aud_remote_ssrc = int(aud_cfg.get("LocalSSRC", 0) or 0)
+                aud_highest_seq = 0
+
+                async def _audio_drain_loop() -> None:
+                    nonlocal aud_highest_seq
+                    while not self._stop_event.is_set():
+                        try:
+                            pkt_a = await asyncio.wait_for(audio_transport.recv(), timeout=1.0)
+                        except asyncio.TimeoutError:
+                            continue
+                        except Exception:
+                            break
+                        if pkt_a and len(pkt_a) >= 12 and not (64 <= (pkt_a[1] & 0x7F) <= 95):
+                            seq_a = int.from_bytes(pkt_a[2:4], "big")
+                            cyc_a = (aud_highest_seq >> 16) & 0xFFFF
+                            last16_a = aud_highest_seq & 0xFFFF
+                            if seq_a < last16_a and (last16_a - seq_a) > 0x8000:
+                                cyc_a = (cyc_a + 1) & 0xFFFF
+                            aud_highest_seq = (cyc_a << 16) | seq_a
+
+                async def _audio_rtcp_loop() -> None:
+                    while not self._stop_event.is_set():
+                        try:
+                            await asyncio.sleep(1.0)
+                        except asyncio.CancelledError:
+                            return
+                        rr_a = struct.pack(
+                            "!BBHII BBBB IIII",
+                            0x81, 0xC9, 7,
+                            aud_local_ssrc & 0xFFFFFFFF,
+                            aud_remote_ssrc & 0xFFFFFFFF,
+                            0, 0, 0, 0,
+                            aud_highest_seq & 0xFFFFFFFF,
+                            0, 0, 0,
+                        ) + self._build_rtcp_sdes(aud_local_ssrc)
+                        try:
+                            await audio_transport.sendto(rr_a, sender_ip, aud_src_port)
+                        except Exception:
+                            return
+
+                owned_resources.append(("task", asyncio.create_task(_audio_drain_loop())))
+                if aud_src_port and aud_local_ssrc and aud_remote_ssrc:
+                    owned_resources.append(("task", asyncio.create_task(_audio_rtcp_loop())))
+            except Exception as aud_err:
+                log.debug("Eşlikçi ses oturumu atlandı (isteğe bağlı): %s", aud_err)
+
             display = DisplayService(rsd)
             await asyncio.wait_for(display.__aenter__(), timeout=5.0)
             owned_resources.append(("service", display))
 
-            transport, receiver_ip = open_media_receiver(display, (4 * 1024 * 1024, 2 * 1024 * 1024))
+            transport, receiver_ip = open_media_receiver(display, (8 * 1024 * 1024, 4 * 1024 * 1024))
             owned_resources.append(("socket", transport))
-            stream_session_id = uuid.uuid4()
-            sender_ip = rsd.service.address[0]
             answer = await asyncio.wait_for(
                 display.start_video_stream(
                     receiver_ip=receiver_ip,
@@ -3189,9 +3448,9 @@ class MirrorSession:
                     sender_ip=sender_ip,
                     display_id=1,
                     client_session_id=stream_session_id,
-                    allow_rtcp_fb=True,
+                    allow_rtcp_fb=False,
                     ltrp_enabled=False,
-                    fec_enabled=False,
+                    fec_enabled=True,
                 ),
                 timeout=6.0,
             )
@@ -3242,33 +3501,77 @@ class MirrorSession:
                 hevc_last_au_t = hevc_win_start
                 hevc_last_status_t = hevc_win_start
                 last_stall_pli_t = 0.0
-                motion_bytes_win: list[tuple[float, int]] = []
-                motion_was_active = False
-                quiet_since_t: Optional[float] = None
-                settle_sent_for_pause = False
+                delta_bytes_win: deque[tuple[float, int]] = deque()
                 stats_pkts = 0
                 stats_gaps = 0
                 stats_dropped_aus = 0
                 stats_last_log_t = hevc_win_start
 
-                while not self._stop_event.is_set():
+                async def _decoder_refresh_loop() -> None:
+                    """Hızlı geçiş sırasında (1 sn'de bir önleyici IDR) ve hareket biter bitmez
+                    (0.42 sn durulma sonrası garantili IDR) tam Retina çözünürlüğe geri döndürür."""
+                    motion_threshold_bps = 180_000
+                    active_interval = 1.0
+                    settle_quiet = 0.42
+                    heartbeat = 8.0
+                    quiet_since: Optional[float] = None
+                    motion_active = False
+                    motion_started_t = 0.0
+                    while not self._stop_event.is_set():
+                        try:
+                            await asyncio.sleep(0.1)
+                        except asyncio.CancelledError:
+                            return
+                        if not self._hevc_ready or not self._any_hevc_listener():
+                            continue
+                        now_r = time.monotonic()
+                        cutoff_r = now_r - 1.0
+                        while delta_bytes_win and delta_bytes_win[0][0] < cutoff_r:
+                            delta_bytes_win.popleft()
+                        win_bps = sum(sz for _, sz in delta_bytes_win)
+                        cur_active = win_bps >= motion_threshold_bps
+                        if cur_active and not motion_active:
+                            motion_started_t = now_r
+                        motion_active = cur_active
+                        if cur_active:
+                            quiet_since = None
+                        elif quiet_since is None:
+                            quiet_since = now_r
+
+                        since_pli = now_r - self._last_pli_at
+                        if since_pli < 0.65:
+                            continue
+                        quiet_for = None if quiet_since is None else (now_r - quiet_since)
+                        active_due = (
+                            cur_active
+                            and motion_started_t > 0.0
+                            and (now_r - motion_started_t) >= active_interval
+                            and since_pli >= active_interval
+                        )
+                        settled_due = (
+                            quiet_since is not None
+                            and quiet_for is not None
+                            and quiet_for >= settle_quiet
+                            and self._last_pli_at < quiet_since
+                        )
+                        heartbeat_due = quiet_for is not None and since_pli >= heartbeat
+                        if active_due or settled_due or heartbeat_due:
+                            self.request_hevc_keyframe()
+
+                refresh_task = asyncio.create_task(_decoder_refresh_loop())
+
+                try:
+                 while not self._stop_event.is_set():
                     try:
                         data = await asyncio.wait_for(transport.recv(), timeout=0.5)
                     except asyncio.TimeoutError:
                         now_t = time.monotonic()
                         if wait_for_idr:
-                            # IDR beklerken kaybolan PLI'ler akışı kilitlemesin:
-                            # ilk 10 sn sık, sonrasında seyrek (5 sn) hatırlatırız.
                             silent_for = now_t - hevc_last_au_t
                             interval = 1.0 if silent_for < 10.0 else 5.0
                             if now_t - last_stall_pli_t >= interval:
                                 last_stall_pli_t = now_t
                                 self.request_hevc_keyframe()
-                        elif motion_was_active and not settle_sent_for_pause:
-                            # Hareket sonrası ekran durulduğunda otomatik temizleyici IDR iste.
-                            settle_sent_for_pause = True
-                            motion_was_active = False
-                            self.request_hevc_keyframe()
                         continue
                     except Exception:
                         break
@@ -3316,7 +3619,6 @@ class MirrorSession:
                         au_first_slice_ok = False
                         au_corrupt = False
                         wait_for_idr = True
-                        reset_next_key = True
                         self.request_hevc_keyframe()
 
                     if last_seq is None:
@@ -3324,13 +3626,9 @@ class MirrorSession:
                     else:
                         delta = (seq - last_seq) & 0xFFFF
                         if delta != 1:
-                            # Herhangi bir RTP sıra atlaması/düzensizliğinde bu AU'yu
-                            # koşulsuz bozuk say: kaybın önceki karenin sonu mu yoksa
-                            # yeni karenin ilk dilimi mi olduğunu bilemeyiz.
                             stats_gaps += 1
                             au_corrupt = True
                             wait_for_idr = True
-                            reset_next_key = True
                             fu_buffer.clear()
                             current_au.clear()
                             au_is_key = False
@@ -3344,17 +3642,19 @@ class MirrorSession:
 
                     cur_au_ts = rtp_ts
 
-                    # Güvenli FU-A kontrolü: Start biti olmayan yetim FU parçalarını
-                    # boş fu_buffer'a ekleyip bozuk başlıklı NAL üretmesini engelle.
                     if len(payload) >= 2:
                         p_nt = (payload[0] >> 1) & 0x3F
                         if p_nt == 49:  # HEVC FU
                             if len(payload) < 3:
                                 au_corrupt = True
+                                wait_for_idr = True
+                                self.request_hevc_keyframe()
                                 continue
                             fu_start = bool(payload[2] & 0x80)
                             if not fu_start and not fu_buffer:
                                 au_corrupt = True
+                                wait_for_idr = True
+                                self.request_hevc_keyframe()
                                 if marker:
                                     stats_dropped_aus += 1
                                     current_au.clear()
@@ -3395,14 +3695,12 @@ class MirrorSession:
                                     # İlk VCL dilimi kayıp: yarım kareyi asla decode etme.
                                     au_corrupt = True
                                     wait_for_idr = True
-                                    reset_next_key = True
                                     self.request_hevc_keyframe()
                             elif is_first_slice:
                                 # Yeni resim başlıyor ama önceki AU'nun marker biti hiç
                                 # gelmediyse (kayıp paket) iki AU'yu birleştirmeyiz.
                                 au_corrupt = True
                                 wait_for_idr = True
-                                reset_next_key = True
                                 fu_buffer.clear()
                                 current_au.clear()
                                 au_is_key = False
@@ -3441,7 +3739,6 @@ class MirrorSession:
                         if au_corrupt:
                             stats_dropped_aus += 1
                             wait_for_idr = True
-                            reset_next_key = True
                             fu_buffer.clear()
                             current_au.clear()
                             self.request_hevc_keyframe()
@@ -3481,23 +3778,14 @@ class MirrorSession:
                                     self._hevc_last_au_at = now
                                     self._broadcast_frame(pkt, kind="hevc")
 
-                                    # Hareket sonrası otomatik Settle-IDR tazelemesi (0.45 sn)
-                                    motion_bytes_win.append((now, len(pkt)))
+                                    # Yalnızca DELTA karelerini hareket penceresine say:
+                                    # ~250 KB'lık zorlanmış IDR'ları saymak sahte hareket algısı
+                                    # ve kendi kendini tetikleyen PLI fırtınası yaratır.
+                                    if not au_is_key:
+                                        delta_bytes_win.append((now, len(au_bytes)))
                                     cutoff_t = now - 1.0
-                                    if len(motion_bytes_win) > 2 and motion_bytes_win[0][0] < cutoff_t:
-                                        motion_bytes_win = [(t, sz) for t, sz in motion_bytes_win if t >= cutoff_t]
-                                    bps = sum(sz for _, sz in motion_bytes_win)
-                                    if bps >= 200_000:
-                                        motion_was_active = True
-                                        quiet_since_t = None
-                                        settle_sent_for_pause = False
-                                    elif motion_was_active:
-                                        if quiet_since_t is None:
-                                            quiet_since_t = now
-                                        elif not settle_sent_for_pause and (now - quiet_since_t) >= 0.45:
-                                            settle_sent_for_pause = True
-                                            motion_was_active = False
-                                            self.request_hevc_keyframe()
+                                    while delta_bytes_win and delta_bytes_win[0][0] < cutoff_t:
+                                        delta_bytes_win.popleft()
 
                                     hevc_total += 1
                                     hevc_win_count += 1
@@ -3538,6 +3826,10 @@ class MirrorSession:
                         au_has_rasl = False
                         au_first_slice_ok = False
                         cur_au_ts = None
+                finally:
+                    refresh_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await refresh_task
 
                 if not self._stop_event.is_set():
                     # RTP döngüsü beklenmedik şekilde bittiyse HEVC'i ölü say:
@@ -3554,6 +3846,13 @@ class MirrorSession:
             owned_resources.append(("service", hid))
             self._hid = hid
             self._touch_service_id = DIGITIZER_SURFACE_MAIN_TOUCHSCREEN
+            try:
+                indigo = IndigoHIDService(rsd)
+                await asyncio.wait_for(indigo.__aenter__(), timeout=4.0)
+                owned_resources.append(("service", indigo))
+                self._indigo = indigo
+            except Exception as indigo_err:
+                log.debug("IndigoHIDService önceden açılamadı (tuşta tekrar denenecek): %s", indigo_err)
             await self._set_status(
                 touchAvailable=True,
                 touchMessage=f"{self._via} Dokunma Etkin (Fare ile ekrana tıklayıp sürükleyebilirsiniz)",

@@ -91,105 +91,39 @@ def _web_index_path() -> Path:
     return Path(__file__).resolve().parent / "web" / "index.html"
 
 
-def _find_app_browser() -> Optional[Path]:
-    candidates = [
-        Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(os.environ.get("PROGRAMFILES", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(os.environ.get("PROGRAMFILES", "")) / "Google" / "Chrome" / "Application" / "chrome.exe",
-        Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Google" / "Chrome" / "Application" / "chrome.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Google" / "Chrome" / "Application" / "chrome.exe",
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
+def _run_native_desktop_window(url: str) -> bool:
+    """Windows yerleşik WebView2 (pywebview) ile yerel masaüstü penceresi açar.
 
+    Harici tarayıcı süreci (msedge.exe/chrome.exe) veya PowerShell başlatmaz;
+    pencere kapandığında fonksiyon temiz şekilde geri döner.
+    """
+    try:
+        import webview  # type: ignore
+    except Exception as err:
+        log.warning("pywebview yüklenemedi (%s); yerel masaüstü penceresi kullanılamıyor.", err)
+        return False
 
-def _launch_app_window(url: str) -> tuple[bool, Optional[subprocess.Popen], Optional[Path]]:
-    browser_exe = _find_app_browser()
-    log.info("Tarayıcı adayı: %s", browser_exe if browser_exe is not None else "bulunamadı")
-    if browser_exe is not None:
-        profile_dir = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "iPhoneUsbmuxMirror" / "AppProfile"
-        profile_dir.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            str(browser_exe),
-            f"--app={url}",
-            f"--user-data-dir={profile_dir}",
-            "--window-size=1180,820",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-extensions",
-            "--disable-sync",
-            "--disable-background-networking",
-            "--disable-background-mode",
-            "--disable-component-update",
-            "--no-service-autorun",
-            "--disable-features=msEdgeSidebarV2,Translate,msEdgeStartupBoost,HardwareMediaKeyHandling",
-        ]
-        try:
-            creation_flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            proc = subprocess.Popen(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=creation_flags,
-            )
-            log.info("Masaüstü uygulama penceresi başlatıldı: %s (PID: %s)", browser_exe.name, proc.pid)
-            return True, proc, profile_dir
-        except Exception as err:
-            log.warning("Uygulama penceresi açılamadı (%s), varsayılan tarayıcıya düşülüyor.", err)
-    opened = webbrowser.open(url)
-    log.info("Varsayılan tarayıcı açma sonucu: %s (%s)", opened, url)
-    return False, None, None
+    storage_dir = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "iPhoneUsbmuxMirror" / "WebView2"
+    with contextlib.suppress(OSError):
+        storage_dir.mkdir(parents=True, exist_ok=True)
 
-
-def _cleanup_app_profile_browsers(
-    profile_dir: Optional[Path],
-    app_proc: Optional[subprocess.Popen],
-) -> None:
-    """Sadece bu uygulamanın izole AppProfile tarayıcı süreçlerini temizler; kullanıcının normal tarayıcısına dokunmaz."""
-    if app_proc is not None:
-        with contextlib.suppress(Exception):
-            if app_proc.poll() is None:
-                try:
-                    app_proc.wait(timeout=1.2)
-                except subprocess.TimeoutExpired:
-                    with contextlib.suppress(Exception):
-                        app_proc.terminate()
-                    try:
-                        app_proc.wait(timeout=0.6)
-                    except subprocess.TimeoutExpired:
-                        with contextlib.suppress(Exception):
-                            app_proc.kill()
-
-    if sys.platform != "win32" or profile_dir is None:
-        return
-
-    ps_script = (
-        "$ErrorActionPreference='SilentlyContinue';"
-        "$p=$env:MIRROR_APP_PROFILE_DIR;"
-        "if(-not $p){exit 0};"
-        "$procs=Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' OR Name='chrome.exe'\";"
-        "foreach($pr in $procs){"
-        "$cmd=[string]$pr.CommandLine;"
-        "if($cmd -and ($cmd.IndexOf($p,[System.StringComparison]::OrdinalIgnoreCase) -ge 0)){"
-        "Stop-Process -Id $pr.ProcessId -Force -ErrorAction SilentlyContinue"
-        "}}"
+    log.info("Yerel masaüstü penceresi başlatılıyor (WebView2): %s", url)
+    global _ACTIVE_WEBVIEW_WINDOW
+    _ACTIVE_WEBVIEW_WINDOW = webview.create_window(
+        "iPhone USB Yansıtıcı",
+        url=url,
+        width=1180,
+        height=820,
+        min_size=(420, 560),
+        background_color="#0b1020",
     )
-    env = os.environ.copy()
-    env["MIRROR_APP_PROFILE_DIR"] = str(profile_dir)
-    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    with contextlib.suppress(Exception):
-        subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=3.0,
-            creationflags=creation_flags,
-        )
+    webview.start(
+        gui="edgechromium",
+        storage_path=str(storage_dir),
+        private_mode=False,
+    )
+    log.info("Yerel masaüstü penceresi kapatıldı.")
+    return True
 
 
 _shutdown_hard_exit_lock = threading.Lock()
@@ -444,9 +378,34 @@ class LocalMirrorServer:
                 elif method == "POST" and target == "/api/stop":
                     snap = await self.session.stop()
                     await self._send_json(writer, {"ok": True, "session": snap})
+                elif method == "POST" and target == "/api/window/ontop":
+                    req = json.loads(body.decode("utf-8") or "{}")
+                    on_top = bool(req.get("onTop", False))
+                    win = globals().get("_ACTIVE_WEBVIEW_WINDOW")
+                    if win is not None:
+                        try:
+                            win.on_top = on_top
+                        except Exception:
+                            pass
+                    await self._send_json(writer, {"ok": True, "onTop": on_top})
+                elif method == "POST" and target == "/api/window/fit":
+                    req = json.loads(body.decode("utf-8") or "{}")
+                    w = max(420, min(1920, int(req.get("width", 460))))
+                    h = max(560, min(1200, int(req.get("height", 860))))
+                    win = globals().get("_ACTIVE_WEBVIEW_WINDOW")
+                    if win is not None:
+                        try:
+                            win.resize(w, h)
+                        except Exception:
+                            pass
+                    await self._send_json(writer, {"ok": True, "width": w, "height": h})
                 elif method == "POST" and target == "/api/paste":
                     req = json.loads(body.decode("utf-8") or "{}")
                     result = await self.session.paste_text(str(req.get("text") or ""))
+                    await self._send_json(writer, result)
+                elif method == "POST" and target == "/api/hardware-button":
+                    req = json.loads(body.decode("utf-8") or "{}")
+                    result = await self.session.press_hardware_button(str(req.get("action") or ""))
                     await self._send_json(writer, result)
                 elif method == "POST" and target == "/api/config":
                     req = json.loads(body.decode("utf-8") or "{}")
@@ -657,7 +616,7 @@ class LocalMirrorServer:
 
         self._on_ws_connect()
         out_lock = asyncio.Lock()
-        frame_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=48)
+        frame_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
         status_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=8)
         closed = asyncio.Event()
         client_mode = "image"
@@ -680,7 +639,6 @@ class LocalMirrorServer:
                 if frame_queue.full():
                     _drain_frame_queue()
                     needs_key = True
-                    force_reset_next = True
                     self.session.request_hevc_keyframe(force=True)
                 if needs_key:
                     if not is_key:
@@ -864,12 +822,18 @@ def _format_tray_status(server: "LocalMirrorServer") -> str:
     return "Bekleniyor"
 
 
-async def _main_async(port: int, open_browser: bool, keep_alive: bool, tray: bool = False) -> None:
+async def _main_async(
+    port: int,
+    open_browser: bool,
+    keep_alive: bool,
+    tray: bool = False,
+    ready_cb: Optional[Any] = None,
+) -> None:
     use_tray = bool(tray)
     if use_tray and not tray_available():
-        log.warning("Sistem tepsisi modu istendi ancak pystray/Pillow kurulu değil; tarayıcı moduna düşülüyor.")
+        log.warning("Sistem tepsisi modu istendi ancak pystray/Pillow kurulu değil; normal moda düşülüyor.")
         use_tray = False
-    effective_browser = open_browser and not use_tray
+    effective_browser = open_browser and not use_tray and (ready_cb is None)
     auto_exit = effective_browser and (not keep_alive)
     log.info(
         "Başlatılıyor: python=%s, frozen=%s, meipass=%s, cwd=%s, html=%s",
@@ -885,42 +849,24 @@ async def _main_async(port: int, open_browser: bool, keep_alive: bool, tray: boo
     if sys.stdout is not None:
         print(f"iPhone USB Yansıtıcı hazır: {url}", flush=True)
 
+    loop = asyncio.get_running_loop()
+    if ready_cb is not None:
+        ready_cb(url, lambda: loop.call_soon_threadsafe(server._shutdown_event.set))
+
     tray_icon: Optional[Any] = None
     if use_tray:
-        loop = asyncio.get_running_loop()
         tray_icon = create_tray_icon(
-            open_ui=lambda: _launch_app_window(url),
+            open_ui=lambda: webbrowser.open(url),
             exit_app=lambda: loop.call_soon_threadsafe(server._shutdown_event.set),
             get_status=lambda: _format_tray_status(server),
         )
 
     watchdog_task: Optional[asyncio.Task] = None
-    used_app_mode = False
-    app_proc: Optional[subprocess.Popen] = None
-    profile_dir: Optional[Path] = None
     if effective_browser:
-        used_app_mode, app_proc, profile_dir = _launch_app_window(url)
+        webbrowser.open(url)
 
-        async def _browser_fallback_watchdog() -> None:
+        async def _idle_watchdog() -> None:
             try:
-                fell_back = not used_app_mode
-                if used_app_mode:
-                    # Kurumsal ilke nedeniyle tarayıcı süreci 1.5 sn içinde kapanırsa anında normal sekmeye düş
-                    await asyncio.sleep(1.5)
-                    if app_proc is not None and app_proc.poll() is not None and not server.has_any_client():
-                        log.warning(
-                            "Uygulama penceresi hemen kapandı (çıkış=%s); varsayılan tarayıcıya düşülüyor.",
-                            app_proc.returncode,
-                        )
-                        webbrowser.open(url)
-                        fell_back = True
-                    if not fell_back:
-                        await asyncio.sleep(3.0)
-                        if not server.has_any_client():
-                            log.warning(
-                                "Uygulama penceresi 4.5 sn içinde bağlanmadı; varsayılan tarayıcıya düşülüyor."
-                            )
-                            webbrowser.open(url)
                 if auto_exit:
                     while not server._shutdown_event.is_set():
                         await asyncio.sleep(1.0)
@@ -933,25 +879,19 @@ async def _main_async(port: int, open_browser: bool, keep_alive: bool, tray: boo
             except asyncio.CancelledError:
                 pass
 
-        watchdog_task = asyncio.create_task(_browser_fallback_watchdog())
+        watchdog_task = asyncio.create_task(_idle_watchdog())
 
     try:
         await server.wait_until_shutdown()
     finally:
         stop_tray_icon(tray_icon)
-        if auto_exit or use_tray:
+        if auto_exit or use_tray or ready_cb is not None:
             _arm_hard_exit_watchdog(10.0)
         if watchdog_task is not None and not watchdog_task.done():
             watchdog_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await watchdog_task
         await server.stop()
-        if used_app_mode and auto_exit:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(
-                    asyncio.to_thread(_cleanup_app_profile_browsers, profile_dir, app_proc),
-                    timeout=5.0,
-                )
         log.info("Sunucu tamamen kapatıldı.")
 
 
@@ -977,16 +917,60 @@ def _show_fatal_error(err: Exception, show_dialog: bool = True) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="iTunes usbmuxd tabanlı Türkçe iPhone USB Yansıtıcı")
     parser.add_argument("--port", type=int, default=18765)
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--no-browser", action="store_true", help="Arayüz penceresi açmadan sadece yerel sunucuyu çalıştır")
+    parser.add_argument("--browser", action="store_true", help="Yerel masaüstü penceresi yerine varsayılan web tarayıcısında aç")
     parser.add_argument("--keep-alive", action="store_true")
     parser.add_argument(
         "--tray",
         action="store_true",
-        help="Sistem tepsisinde arka plan modunda çalış (tarayıcı penceresi açılmaz; arayüz tepside 'Arayüzü Aç' ile açılır)",
+        help="Sistem tepsisinde arka plan modunda çalış (arayüz tepside 'Arayüzü Aç' ile açılır)",
     )
     args = parser.parse_args()
+    use_native_desktop = (not args.no_browser) and (not args.browser) and (not args.tray)
     try:
-        asyncio.run(_main_async(args.port, not args.no_browser, args.keep_alive, tray=args.tray))
+        if use_native_desktop:
+            ready_evt = threading.Event()
+            holder: dict[str, Any] = {"url": None, "shutdown": None, "error": None}
+
+            def _on_ready(url: str, shutdown_fn: Any) -> None:
+                holder["url"] = url
+                holder["shutdown"] = shutdown_fn
+                ready_evt.set()
+
+            def _server_thread() -> None:
+                try:
+                    asyncio.run(
+                        _main_async(
+                            args.port,
+                            open_browser=False,
+                            keep_alive=True,
+                            tray=False,
+                            ready_cb=_on_ready,
+                        )
+                    )
+                except Exception as exc:
+                    holder["error"] = exc
+                    ready_evt.set()
+
+            srv_t = threading.Thread(target=_server_thread, name="MirrorServer", daemon=True)
+            srv_t.start()
+            if not ready_evt.wait(timeout=15.0):
+                raise RuntimeError("Yerel sunucu 15 saniye içinde başlatılamadı.")
+            if holder["error"] is not None:
+                raise holder["error"]
+
+            try:
+                ok = _run_native_desktop_window(str(holder["url"]))
+                if not ok:
+                    # pywebview yoksa tek seferlik tarayıcıya düş (çift açılış olmaz)
+                    webbrowser.open(str(holder["url"]))
+                    srv_t.join()
+            finally:
+                if callable(holder["shutdown"]):
+                    holder["shutdown"]()
+                srv_t.join(timeout=5.0)
+        else:
+            asyncio.run(_main_async(args.port, not args.no_browser, args.keep_alive, tray=args.tray))
     except KeyboardInterrupt:
         pass
     except Exception as err:
