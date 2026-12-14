@@ -49,9 +49,9 @@ def _translate_error(error: Exception) -> str:
     if isinstance(error, PasswordRequiredError):
         return "iPhone kilitli. Telefonun ekran kilidini açıp tekrar deneyin."
     if isinstance(error, DeviceNotFoundError):
-        return "iPhone USB üzerinden bulunamadı. Kabloyu kontrol edip yenileyin."
+        return "iPhone bulunamadı. USB kablosunu kontrol edin veya Wi-Fi yansıtmada telefonun aynı ağda olduğunu doğrulayın; yenileyin."
     if isinstance(error, (ConnectionTerminatedError, MuxException, ConnectionError)):
-        return "USB bağlantısı koptu. Kabloyu çıkarıp tekrar takın."
+        return "iPhone bağlantısı kesildi. USB kablosunu kontrol edin veya Wi-Fi ağ bağlantısını doğrulayıp tekrar deneyin."
     return f"İşlem başarısız oldu ({type(error).__name__}): {error}"
 
 
@@ -75,18 +75,23 @@ async def scan_devices_async() -> dict[str, Any]:
         return {"usbmuxReady": False, "devices": [], "error": _translate_error(err)}
 
     results: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    # Aynı iPhone hem USB hem Wi-Fi'da görünebilir: seri numarasına göre grupla, USB'yi tercih et.
+    grouped: dict[str, tuple[str, set[str]]] = {}
     for dev in raw_devices:
-        if getattr(dev, "connection_type", "") != "USB":
+        ctype = str(getattr(dev, "connection_type", "") or "")
+        dserial = str(getattr(dev, "serial", "") or "")
+        if ctype not in ("USB", "Network") or not dserial:
             continue
-        serial = str(getattr(dev, "serial", "") or "")
-        if not serial or serial.lower() in seen:
-            continue
-        seen.add(serial.lower())
+        key = dserial.replace("-", "").lower()
+        grouped.setdefault(key, (dserial, set()))[1].add(ctype)
+
+    for serial, conn_types in grouped.values():
+        conn_type = "USB" if "USB" in conn_types else "Network"
 
         entry: dict[str, Any] = {
             "udid": serial,
             "name": f"iPhone ({serial[:8]}...)",
+            "connectionType": "wifi" if conn_type == "Network" else "usb",
             "version": "",
             "developerMode": None,
             "error": None,
@@ -94,8 +99,8 @@ async def scan_devices_async() -> dict[str, Any]:
         lockdown = None
         try:
             lockdown = await asyncio.wait_for(
-                create_using_usbmux(serial=serial, connection_type="USB", autopair=False),
-                timeout=4.0,
+                create_using_usbmux(serial=serial, connection_type=conn_type, autopair=False),
+                timeout=6.0 if conn_type == "Network" else 4.0,
             )
             vals = getattr(lockdown, "all_values", {}) or {}
             entry["udid"] = str(vals.get("UniqueDeviceID") or serial)
@@ -122,7 +127,7 @@ async def reveal_dev_mode_async(udid: str) -> dict[str, Any]:
     service = None
     try:
         lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
+            create_using_usbmux(serial=udid.strip(), autopair=True),
             timeout=8.0,
         )
         if hasattr(lockdown, "get_developer_mode_status"):
@@ -246,7 +251,7 @@ def run_gui(smoke_test: bool = False) -> None:
 
     status_label = tk.Label(
         card,
-        text="USB kablosuyla bağlı iPhone bekleniyor...",
+        text="Bağlı iPhone bekleniyor (USB veya Wi-Fi)...",
         font=("Segoe UI", 10),
         bg="#131a26",
         fg="#98a6be",
@@ -297,7 +302,7 @@ def run_gui(smoke_test: bool = False) -> None:
             combo["values"] = ["Bağlı iPhone bulunamadı"]
             combo.current(0)
             reveal_btn.configure(state="disabled")
-            set_status(data.get("error") or "USB üzerinden bağlı iPhone bulunamadı.", "#fcd34d")
+            set_status(data.get("error") or "Bağlı iPhone bulunamadı (USB veya Wi-Fi).", "#fcd34d")
             return
 
         labels: list[str] = []
@@ -311,7 +316,8 @@ def run_gui(smoke_test: bool = False) -> None:
                 dm = "Onay/Kilit Bekliyor"
             else:
                 dm = "Durum Okunamadı"
-            labels.append(f"{d['name']} ({ver}) — {dm}")
+            conn = " [Wi-Fi]" if d.get("connectionType") == "wifi" else ""
+            labels.append(f"{d['name']} ({ver}){conn} — {dm}")
 
         combo["values"] = labels
         combo.current(0)

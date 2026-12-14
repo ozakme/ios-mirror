@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$SkipExeProbe
 )
 
@@ -9,8 +9,8 @@ $baseDir = Split-Path -Parent $PSScriptRoot
 $stamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
 $reportName = "tani-raporu-$stamp.txt"
 $reportPath = Join-Path $baseDir $reportName
-$mirrorExe = Join-Path $baseDir "iPhoneUsbmuxMirror.exe"
-$devExe = Join-Path $baseDir "GelistiriciModuAc.exe"
+$mirrorExe = Join-Path $baseDir "iPhoneYansitici\iPhoneYansitici.exe"
+$internalDir = Join-Path $baseDir "iPhoneYansitici\_internal"
 $localLogDir = Join-Path $env:LOCALAPPDATA "iPhoneUsbmuxMirror"
 $appLog = Join-Path $localLogDir "app.log"
 $devLog = Join-Path $localLogDir "devmode.log"
@@ -60,21 +60,19 @@ Add-Line ("Akilli Uygulama Denetimi (SAC): " + $sacText)
 
 # Mark of the Web (salt okunur kontrol)
 Add-Line ""
-Add-Line "--- EXE Dosyalari ve Internetten Indirilme Isareti (Zone.Identifier) ---"
-foreach ($exePath in @($mirrorExe, $devExe)) {
-    $nm = [System.IO.Path]::GetFileName($exePath)
-    if (Test-Path $exePath) {
-        $item = Get-Item $exePath
-        $mb = [math]::Round($item.Length / 1MB, 2)
-        $hasMotw = $false
-        try {
-            $zi = Get-Content -Path $exePath -Stream "Zone.Identifier" -ErrorAction SilentlyContinue
-            if ($zi) { $hasMotw = $true }
-        } catch {}
-        Add-Line ("- $nm : Mevcut ($mb MB) | Zone.Identifier (Internetten geldi etiketi): " + $(if ($hasMotw) { "VAR (Ozellikler -> Engellemeyi Kaldir gerekebilir)" } else { "Yok" }))
-    } else {
-        Add-Line ("- $nm : BULUNAMADI")
-    }
+Add-Line "--- EXE Dosya ve Paket Kontrolu (Zone.Identifier) ---"
+if (Test-Path $mirrorExe) {
+    $item = Get-Item $mirrorExe
+    $mb = [math]::Round($item.Length / 1MB, 2)
+    $hasMotw = $false
+    try {
+        $zi = Get-Content -Path $mirrorExe -Stream "Zone.Identifier" -ErrorAction SilentlyContinue
+        if ($zi) { $hasMotw = $true }
+    } catch {}
+    $internalOk = Test-Path $internalDir
+    Add-Line ("- iPhoneYansitici.exe : Mevcut ($mb MB) | Zone.Identifier: " + $(if ($hasMotw) { "VAR (Ozellikler -> Engellemeyi Kaldir gerekebilir)" } else { "Yok" }) + " | _internal paket: " + $(if ($internalOk) { "Mevcut" } else { "KAYIP!" }))
+} else {
+    Add-Line "- iPhoneYansitici\iPhoneYansitici.exe : BULUNAMADI"
 }
 
 # Tarayicilar
@@ -179,17 +177,17 @@ if ($mobileDevs.Count -eq 0) {
 
 # EXE Baslatma Denemesi
 Add-Line ""
-Add-Line "--- iPhoneUsbmuxMirror.exe Baslatma Denemesi ---"
+Add-Line "--- iPhoneYansitici.exe Baslatma Denemesi ---"
 $probeSummary = "Atlandi"
 if ($SkipExeProbe) {
     $probeSummary = "Atlandi (-SkipExeProbe)"
     Add-Line $probeSummary
 } elseif (-not (Test-Path $mirrorExe)) {
-    $probeSummary = "iPhoneUsbmuxMirror.exe dosyasi ayni klasorde bulunamadi."
+    $probeSummary = "iPhoneYansitici\iPhoneYansitici.exe dosyasi bulunamadi."
     Add-Line $probeSummary
 } else {
     try {
-        $p = Start-Process -FilePath $mirrorExe -ArgumentList @("--no-browser", "--port", "18799") -PassThru -ErrorAction Stop
+        $p = Start-Process -FilePath $mirrorExe -ArgumentList @("--no-browser", "--port", "18799") -WorkingDirectory (Split-Path $mirrorExe) -PassThru -ErrorAction Stop
         Start-Sleep -Milliseconds 4000
         if ($p.HasExited) {
             $code = $p.ExitCode

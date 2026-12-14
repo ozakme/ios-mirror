@@ -1,14 +1,15 @@
-﻿=== iPhone USB Yansıtıcı — Kısa Kullanım ve Sorun Giderme Rehberi ===
+=== iPhone USB Yansıtıcı — Kısa Kullanım ve Sorun Giderme Rehberi ===
 
 1) NORMAL KULLANIM (ŞİRKET PC)
 - Bilgisayarda klasik masaüstü iTunes kurulu olmalıdır (Admin izni gerekmez).
-- "iPhoneUsbmuxMirror.exe" dosyasını açın.
+- "iPhone-Yansitici.bat" dosyasını açın (veya iPhoneYansitici\iPhoneYansitici.exe).
+- iPhoneYansitici klasörünü bütün olarak kopyalayın; _internal klasörü silinmemeli.
 - Ekran Görüntüsü: "Ekran Görüntüsü İndir" küçültülmüş .jpg dosyasını indirir; "Ekran Görüntüsü Kopyala" görüntüyü doğrudan panoya kopyalar (Ctrl+V yapabilirsiniz).
 - Shake Log / Cihaz Logu: Alt paneldeki "Shake Log" sekmesinden "iPhone Panosundan Al" veya "Log Dosyalarını Tara" ile tarihli .txt alabilirsiniz.
 
 2) TELEFONDA GELİŞTİRİCİ MODU GÖRÜNMÜYORSA
 - Telefon kilidini açıp "Bu Bilgisayara Güven" onayını verin.
-- "GelistiriciModuAc.exe" dosyasını açıp "Geliştirici Modunu Telefonda Göster" butonuna basın.
+- "Gelistirici-Modu.bat" dosyasını açıp "Geliştirici Modunu Telefonda Göster" butonuna basın.
 - Telefonda Ayarlar uygulamasını arka plandan yukarı kaydırarak tamamen kapatıp yeniden açın -> Gizlilik ve Güvenlik -> en altta "Geliştirici Modu" görünür. Açıp telefonu yeniden başlatın.
 
 3) WINDOWS "TAŞINABİLİR AYGIT" GÖRÜYOR AMA PROGRAM CİHAZI BULAMIYORSA

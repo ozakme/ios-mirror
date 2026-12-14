@@ -37,8 +37,10 @@ from wsproto.events import (
 from ios_backend import (
     DeviceLogManager,
     MirrorSession,
+    RemotePairingManager,
     _translate_device_error,
     build_diagnostics_report_txt,
+    delete_remote_pairing_record,
     download_shake_file_alm,
     export_crash_reports_alm,
     export_text_alm,
@@ -52,6 +54,7 @@ from ios_backend import (
     run_full_diagnostics,
     scan_recent_shake_logs,
 )
+from tray import create_tray_icon, stop_tray_icon, tray_available
 
 
 def _configure_logging() -> logging.Logger:
@@ -179,7 +182,7 @@ def _cleanup_app_profile_browsers(
     creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     with contextlib.suppress(Exception):
         subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -234,6 +237,7 @@ class LocalMirrorServer:
         self._no_ws_idle_timeout = float(no_ws_idle_timeout)
         self.session = MirrorSession()
         self.logs = DeviceLogManager()
+        self.remote_pairing = RemotePairingManager()
         self.last_clipboard_text: str = ""
         self._server: Optional[asyncio.AbstractServer] = None
         self._ws_clients: int = 0
@@ -288,6 +292,8 @@ class LocalMirrorServer:
             await asyncio.wait_for(self.logs.stop(), timeout=3.0)
         with contextlib.suppress(Exception):
             self.logs.clear()
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(self.remote_pairing.stop(), timeout=3.0)
         with contextlib.suppress(Exception):
             await asyncio.wait_for(self.session.stop(), timeout=5.0)
         self.last_clipboard_text = ""
@@ -445,7 +451,25 @@ class LocalMirrorServer:
                 elif method == "POST" and target == "/api/config":
                     req = json.loads(body.decode("utf-8") or "{}")
                     applied = self.session.set_max_fps(int(req.get("maxFps", 0)))
+                    if "targetHeight" in req and req["targetHeight"] is not None:
+                        self.session.set_target_height(int(req["targetHeight"]))
                     await self._send_json(writer, {"ok": True, "maxFps": applied, "session": self.session.snapshot()})
+                elif method == "GET" and target == "/api/remote-pairing/status":
+                    await self._send_json(writer, self.remote_pairing.status())
+                elif method == "POST" and target == "/api/remote-pairing/start":
+                    req = json.loads(body.decode("utf-8") or "{}")
+                    st = await self.remote_pairing.start(
+                        host_name=str(req.get("hostName") or ""),
+                        fresh=bool(req.get("fresh", False)),
+                    )
+                    await self._send_json(writer, {"ok": True, "status": st})
+                elif method == "POST" and target == "/api/remote-pairing/stop":
+                    st = await self.remote_pairing.stop()
+                    await self._send_json(writer, {"ok": True, "status": st})
+                elif method == "POST" and target == "/api/remote-pairing/delete":
+                    req = json.loads(body.decode("utf-8") or "{}")
+                    res = delete_remote_pairing_record(str(req.get("udid") or ""))
+                    await self._send_json(writer, res)
                 elif method == "POST" and target == "/api/logs/start":
                     req = json.loads(body.decode("utf-8") or "{}")
                     udid = str(req.get("udid") or "").strip()
@@ -633,18 +657,55 @@ class LocalMirrorServer:
 
         self._on_ws_connect()
         out_lock = asyncio.Lock()
-        frame_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1)
+        frame_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=48)
         status_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=8)
         closed = asyncio.Event()
+        client_mode = "image"
+        needs_key = False
+        force_reset_next = False
 
-        def on_frame(png_bytes: bytes) -> None:
-            if closed.is_set():
-                return
-            if frame_queue.full():
+        def _drain_frame_queue() -> None:
+            while not frame_queue.empty():
                 with contextlib.suppress(asyncio.QueueEmpty):
                     frame_queue.get_nowait()
-            with contextlib.suppress(asyncio.QueueFull):
-                frame_queue.put_nowait(png_bytes)
+
+        def on_frame(frame_bytes: bytes) -> None:
+            nonlocal needs_key, force_reset_next
+            if closed.is_set():
+                return
+            tag = frame_bytes[:1]
+            is_hevc = tag in (b"\x02", b"\x03", b"\x04")
+            if client_mode == "hevc" and is_hevc:
+                is_key = tag in (b"\x02", b"\x04")
+                if frame_queue.full():
+                    _drain_frame_queue()
+                    needs_key = True
+                    force_reset_next = True
+                    self.session.request_hevc_keyframe(force=True)
+                if needs_key:
+                    if not is_key:
+                        return
+                    needs_key = False
+                if is_key and force_reset_next:
+                    frame_bytes = b"\x04" + frame_bytes[1:]
+                    force_reset_next = False
+                with contextlib.suppress(asyncio.QueueFull):
+                    frame_queue.put_nowait(frame_bytes)
+            elif client_mode == "hevc":
+                # HEVC tıkandığında backend'in gönderdiği PNG/JPEG yedek kare.
+                # Decoder referansı taşımadığı için needs_key durumunu bozmaz;
+                # ancak kuyruk taşarsa bekleyen HEVC anahtar karesi kaybolabilir.
+                if frame_queue.full():
+                    _drain_frame_queue()
+                    needs_key = True
+                    if self.session.hevc_stream_alive():
+                        self.session.request_hevc_keyframe()
+                with contextlib.suppress(asyncio.QueueFull):
+                    frame_queue.put_nowait(frame_bytes)
+            else:
+                _drain_frame_queue()
+                with contextlib.suppress(asyncio.QueueFull):
+                    frame_queue.put_nowait(frame_bytes)
 
         async def on_status(status: dict[str, Any]) -> None:
             if closed.is_set():
@@ -665,22 +726,42 @@ class LocalMirrorServer:
                 await writer.drain()
 
         async def sender_loop() -> None:
-            await send_ws(TextMessage(data=json.dumps(self.session.snapshot(), ensure_ascii=False)))
-            last = self.session.last_frame()
-            if last:
-                await send_ws(BytesMessage(data=last))
+            try:
+                await send_ws(TextMessage(data=json.dumps(self.session.snapshot(), ensure_ascii=False)))
+                last = self.session.last_frame()
+                if last:
+                    await send_ws(BytesMessage(data=last))
 
-            async def pump_frames() -> None:
+                async def pump_frames() -> None:
+                    while not closed.is_set():
+                        png = await frame_queue.get()
+                        await send_ws(BytesMessage(data=png))
+
+                async def pump_status() -> None:
+                    while not closed.is_set():
+                        st = await status_queue.get()
+                        await send_ws(TextMessage(data=json.dumps(st, ensure_ascii=False)))
+
+                await asyncio.gather(pump_frames(), pump_status())
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Yavaş/ölü istemcide gönderim patlarsa döngüyü kapatıp kaynakları bırak.
+                closed.set()
+
+        async def _keyframe_watchdog() -> None:
+            """İstemci anahtar kare beklerken cihaz PLI'yi yutarsa görüntü sonsuza
+            kadar donmasın: backend'in kendi sınırlayıcısına ek olarak seyrek
+            aralıklarla taze IDR isteriz."""
+            try:
                 while not closed.is_set():
-                    png = await frame_queue.get()
-                    await send_ws(BytesMessage(data=png))
-
-            async def pump_status() -> None:
-                while not closed.is_set():
-                    st = await status_queue.get()
-                    await send_ws(TextMessage(data=json.dumps(st, ensure_ascii=False)))
-
-            await asyncio.gather(pump_frames(), pump_status())
+                    await asyncio.sleep(1.0)
+                    if closed.is_set():
+                        break
+                    if client_mode == "hevc" and needs_key and self.session.hevc_stream_alive():
+                        self.session.request_hevc_keyframe()
+            except asyncio.CancelledError:
+                pass
 
         async def _ping_loop() -> None:
             try:
@@ -696,6 +777,7 @@ class LocalMirrorServer:
 
         sender_task = asyncio.create_task(sender_loop())
         ping_task = asyncio.create_task(_ping_loop())
+        key_task = asyncio.create_task(_keyframe_watchdog())
         try:
             while not closed.is_set():
                 try:
@@ -728,6 +810,26 @@ class LocalMirrorServer:
                                 )
                             elif msg.get("type") == "config":
                                 self.session.set_max_fps(int(msg.get("maxFps", 0)))
+                                if "targetHeight" in msg and msg["targetHeight"] is not None:
+                                    self.session.set_target_height(int(msg["targetHeight"]))
+                            elif msg.get("type") == "videoMode":
+                                mode = "hevc" if msg.get("mode") == "hevc" else "image"
+                                if mode == "hevc":
+                                    client_mode = "hevc"
+                                    needs_key = True
+                                    force_reset_next = True
+                                    _drain_frame_queue()
+                                    self.session.set_listener_video_mode(on_frame, "hevc")
+                                elif client_mode != "image":
+                                    client_mode = "image"
+                                    needs_key = False
+                                    _drain_frame_queue()
+                                    self.session.set_listener_video_mode(on_frame, "image")
+                            elif msg.get("type") == "keyframe":
+                                needs_key = True
+                                force_reset_next = True
+                                _drain_frame_queue()
+                                self.session.request_hevc_keyframe(force=True)
         except Exception:
             pass
         finally:
@@ -735,17 +837,40 @@ class LocalMirrorServer:
             self.session.remove_listeners(on_frame, on_status)
             ping_task.cancel()
             sender_task.cancel()
+            key_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await asyncio.wait_for(ping_task, timeout=1.0)
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await asyncio.wait_for(sender_task, timeout=1.5)
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await asyncio.wait_for(key_task, timeout=1.0)
             with contextlib.suppress(Exception):
                 writer.close()
             self._on_ws_disconnect()
 
 
-async def _main_async(port: int, open_browser: bool, keep_alive: bool) -> None:
-    auto_exit = open_browser and (not keep_alive)
+def _format_tray_status(server: "LocalMirrorServer") -> str:
+    """Tepsi menüsünde gösterilecek kısa Türkçe durum metni üretir."""
+    snap = server.session.snapshot()
+    state = str(snap.get("state") or "idle")
+    if state == "running":
+        name = str(snap.get("deviceName") or snap.get("udid") or "cihaz")
+        fps = snap.get("fps") or 0
+        return f"Yansıtılıyor: {name} ({fps} fps)"
+    if state == "starting":
+        return "Başlatılıyor..."
+    if state == "error":
+        return f"Hata: {snap.get('error') or 'bilinmeyen hata'}"
+    return "Bekleniyor"
+
+
+async def _main_async(port: int, open_browser: bool, keep_alive: bool, tray: bool = False) -> None:
+    use_tray = bool(tray)
+    if use_tray and not tray_available():
+        log.warning("Sistem tepsisi modu istendi ancak pystray/Pillow kurulu değil; tarayıcı moduna düşülüyor.")
+        use_tray = False
+    effective_browser = open_browser and not use_tray
+    auto_exit = effective_browser and (not keep_alive)
     log.info(
         "Başlatılıyor: python=%s, frozen=%s, meipass=%s, cwd=%s, html=%s",
         sys.version.split()[0],
@@ -760,11 +885,20 @@ async def _main_async(port: int, open_browser: bool, keep_alive: bool) -> None:
     if sys.stdout is not None:
         print(f"iPhone USB Yansıtıcı hazır: {url}", flush=True)
 
+    tray_icon: Optional[Any] = None
+    if use_tray:
+        loop = asyncio.get_running_loop()
+        tray_icon = create_tray_icon(
+            open_ui=lambda: _launch_app_window(url),
+            exit_app=lambda: loop.call_soon_threadsafe(server._shutdown_event.set),
+            get_status=lambda: _format_tray_status(server),
+        )
+
     watchdog_task: Optional[asyncio.Task] = None
     used_app_mode = False
     app_proc: Optional[subprocess.Popen] = None
     profile_dir: Optional[Path] = None
-    if open_browser:
+    if effective_browser:
         used_app_mode, app_proc, profile_dir = _launch_app_window(url)
 
         async def _browser_fallback_watchdog() -> None:
@@ -804,7 +938,8 @@ async def _main_async(port: int, open_browser: bool, keep_alive: bool) -> None:
     try:
         await server.wait_until_shutdown()
     finally:
-        if auto_exit:
+        stop_tray_icon(tray_icon)
+        if auto_exit or use_tray:
             _arm_hard_exit_watchdog(10.0)
         if watchdog_task is not None and not watchdog_task.done():
             watchdog_task.cancel()
@@ -844,9 +979,14 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=18765)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--keep-alive", action="store_true")
+    parser.add_argument(
+        "--tray",
+        action="store_true",
+        help="Sistem tepsisinde arka plan modunda çalış (tarayıcı penceresi açılmaz; arayüz tepside 'Arayüzü Aç' ile açılır)",
+    )
     args = parser.parse_args()
     try:
-        asyncio.run(_main_async(args.port, not args.no_browser, args.keep_alive))
+        asyncio.run(_main_async(args.port, not args.no_browser, args.keep_alive, tray=args.tray))
     except KeyboardInterrupt:
         pass
     except Exception as err:

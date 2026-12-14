@@ -49,13 +49,29 @@ if (-not $launchMode) {
 
 $cliMode = $false
 foreach ($arg in $args) {
-    if ($arg -in @("--help", "-h", "--no-browser", "--keep-alive")) {
+    if ($arg -in @("--help", "-h", "--no-browser", "--keep-alive", "--tray")) {
         $cliMode = $true
         break
     }
 }
 
+$trayMode = $args -contains "--tray"
+
 if ($cliMode) {
+    if ($trayMode) {
+        # Tray modu: blokelayan konsol açmamak için ayrı süreç olarak başlat.
+        # exe zaten --noconsole; venv'de pythonw (konsolsuz) tercih edilir.
+        # Tüm argümanları (ör. --port) koru.
+        $passArgs = @($args)
+        if ($launchMode -eq "exe") {
+            Start-Process -FilePath $portableExe -ArgumentList $passArgs -WorkingDirectory (Split-Path -Parent $portableExe)
+        } elseif (Test-Path $pythonwExe) {
+            Start-Process -FilePath $pythonwExe -ArgumentList (@("`"$serverPy`"") + $passArgs) -WorkingDirectory $appDir
+        } else {
+            Start-Process -FilePath $pythonExe -ArgumentList (@("`"$serverPy`"") + $passArgs) -WorkingDirectory $appDir -WindowStyle Hidden
+        }
+        exit 0
+    }
     Push-Location $appDir
     try {
         if ($launchMode -eq "exe") {

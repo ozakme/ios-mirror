@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from dataclasses import dataclass, asdict
 from datetime import datetime
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -25,11 +27,54 @@ import uuid
 from typing import Any, Awaitable, Callable, Optional
 import zipfile
 
+try:
+    import ifaddr as _ifaddr
+except Exception:
+    _ifaddr = None
+
+try:
+    from PIL import Image as _PilImage
+except Exception:
+    _PilImage = None
+
 import requests
 import urllib3
 
 import pymobiledevice3.remote.tunnel_service as _tunnel_service
 _tunnel_service.USE_USERSPACE_TUNNEL = True
+
+
+def _install_srptools_compat_patch() -> None:
+    """pymobiledevice3 11.3.1 ile srptools 1.x arasındaki SRPServerSession imza/kanıt uyumsuzluğunu giderir."""
+    base_cls = getattr(_tunnel_service, "SRPServerSession", None)
+    if base_cls is None or getattr(base_cls, "_usbmux_mirror_compat", False):
+        return
+
+    class _CompatSRPServerSession(base_cls):  # type: ignore[misc, valid-type]
+        _usbmux_mirror_compat = True
+
+        def __init__(
+            self,
+            srp_context: Any,
+            password_verifier: Any = "",
+            private: Any = "",
+        ) -> None:
+            super().__init__(srp_context, password_verifier=password_verifier, private=private)
+
+        def verify_proof(self, key_proof: Any, *, base64: bool = False) -> bool:
+            if super().verify_proof(key_proof, base64=base64):
+                return True
+            if isinstance(key_proof, bytes):
+                try:
+                    return super().verify_proof(key_proof.decode("ascii"), base64=base64)
+                except Exception:
+                    return False
+            return False
+
+    _tunnel_service.SRPServerSession = _CompatSRPServerSession
+
+
+_install_srptools_compat_patch()
 import pymobiledevice3.restore.tss as _tss_mod
 
 from pymobiledevice3.dtx_service_provider import DtxServiceProvider
@@ -48,9 +93,27 @@ from pymobiledevice3.exceptions import (
     TSSError,
     UserspaceTunnelUnavailableError,
 )
-from pymobiledevice3.lockdown import create_using_usbmux
+from pymobiledevice3 import bonjour as _bonjour
+from pymobiledevice3.lockdown import create_using_tcp, create_using_usbmux
+from pymobiledevice3.osu.os_utils import get_os_utils as _get_os_utils
+from pymobiledevice3.pair_records import (
+    create_pairing_records_cache_folder,
+    get_preferred_pair_record,
+    iter_remote_pair_records,
+)
 from pymobiledevice3.remote import userspace_tunnel
+from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.remote.core_device.display_service import DisplayService
+from pymobiledevice3.remote.core_device.screen_stream import (
+    _HEVC_NAL_PPS,
+    _HEVC_NAL_SPS,
+    _HEVC_NAL_VPS,
+    _is_key_nal,
+    depacketize_hevc,
+    hevc_codec_string_from_sps,
+    hevc_decoder_configuration_record,
+    open_media_receiver,
+)
 from pymobiledevice3.remote.core_device.hid_service import (
     DIGITIZER_SURFACE_MAIN_TOUCHSCREEN,
     TOUCHSCREEN_STATE_CONTACT,
@@ -201,6 +264,1588 @@ def _udid_matches(left: str, right: str) -> bool:
     return left.replace("-", "").lower() == right.replace("-", "").lower()
 
 
+def _udid_key(value: str) -> str:
+    return (value or "").replace("-", "").lower()
+
+
+def _group_mux_devices(raw_devices: list[Any]) -> list[tuple[str, set[str]]]:
+    """usbmuxd listesini seri numarasına göre gruplar: aynı iPhone hem USB hem Wi-Fi (Network) görünebilir."""
+    grouped: dict[str, tuple[str, set[str]]] = {}
+    order: list[str] = []
+    for dev in raw_devices:
+        conn_type = str(getattr(dev, "connection_type", "") or "")
+        if conn_type not in ("USB", "Network"):
+            continue
+        serial = str(getattr(dev, "serial", "") or "")
+        if not serial:
+            continue
+        key = _udid_key(serial)
+        if key not in grouped:
+            grouped[key] = (serial, set())
+            order.append(key)
+        grouped[key][1].add(conn_type)
+    return [grouped[k] for k in order]
+
+
+async def resolve_connection_type(udid: str) -> Optional[str]:
+    """Seçili iPhone için en iyi taşıyıcıyı döndürür: USB varsa 'USB', yoksa 'Network' (Wi-Fi), hiçbiri yoksa None."""
+    try:
+        raw = await asyncio.wait_for(list_devices(), timeout=4.0)
+    except Exception:
+        return None
+    found: Optional[str] = None
+    for dev in raw:
+        if not _udid_matches(str(getattr(dev, "serial", "") or ""), udid):
+            continue
+        conn_type = str(getattr(dev, "connection_type", "") or "")
+        if conn_type == "USB":
+            return "USB"
+        if conn_type == "Network":
+            found = "Network"
+    return found
+
+
+_wifi_enabled_udids: set[str] = set()
+
+
+async def _ensure_wifi_connections_enabled(lockdown, udid_key: str) -> Optional[bool]:
+    """USB ile bağlı ve eşleşmiş iPhone'da 'Wi-Fi üzerinden bağlantı' (EnableWifiConnections) ayarını açar.
+
+    Bu ayar kapalıyken iTunes servisi telefonu kablo çıkınca Wi-Fi üzerinden göremez.
+    """
+    if udid_key in _wifi_enabled_udids:
+        return True
+    try:
+        enabled = await asyncio.wait_for(lockdown.get_enable_wifi_connections(), timeout=3.0)
+        if not enabled:
+            await asyncio.wait_for(lockdown.set_enable_wifi_connections(True), timeout=3.0)
+            log.info("iPhone'da Wi-Fi bağlantısı açıldı (%s)", udid_key[:8])
+        _wifi_enabled_udids.add(udid_key)
+        return True
+    except Exception as err:
+        log.info("Wi-Fi bağlantı ayarı okunamadı/açılamadı (%s): %s", udid_key[:8], err)
+        return None
+
+
+_wifi_tcp_hosts: dict[str, str] = {}
+_wifi_ip_to_udid: dict[str, str] = {}
+_wifi_hosts_loaded: bool = False
+_last_subnet_scan_at: float = 0.0
+_SUBNET_SCAN_COOLDOWN: float = 12.0
+
+
+def _get_wifi_hosts_path() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "iPhoneUsbmuxMirror" / "wifi_hosts.json"
+
+
+def _load_wifi_hosts_once() -> None:
+    global _wifi_hosts_loaded
+    if _wifi_hosts_loaded:
+        return
+    _wifi_hosts_loaded = True
+    path = _get_wifi_hosts_path()
+    if not path.is_file():
+        return
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return
+        for k, val in raw.items():
+            if not isinstance(val, dict):
+                continue
+            udid = str(val.get("udid") or "").strip()
+            ip = str(val.get("ip") or "").strip()
+            if udid and ip:
+                _wifi_tcp_hosts[_udid_key(udid) or str(k)] = ip
+                _wifi_ip_to_udid[ip] = udid
+    except Exception:
+        pass
+
+
+def _save_wifi_host(udid: str, ip: str) -> None:
+    ukey = _udid_key(udid)
+    if not ukey or not ip:
+        return
+    changed = _wifi_tcp_hosts.get(ukey) != ip or _wifi_ip_to_udid.get(ip) != udid
+    _wifi_tcp_hosts[ukey] = ip
+    _wifi_ip_to_udid[ip] = udid
+    if not changed:
+        return
+    try:
+        path = _get_wifi_hosts_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        existing: dict[str, dict[str, str]] = {}
+        if path.is_file():
+            with contextlib.suppress(Exception):
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    existing = loaded
+        existing[ukey] = {"udid": udid, "ip": ip}
+        path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+async def _scan_local_lockdown_ips(timeout: float = 0.45) -> list[str]:
+    """mDNS yanıt vermediğinde yerel /24 IPv4 alt ağlarında açık 62078 (lockdownd) portlarını hızlıca tarar."""
+    if _ifaddr is None:
+        return []
+    try:
+        adapters = await asyncio.to_thread(_ifaddr.get_adapters)
+    except Exception:
+        return []
+
+    local_ips: set[str] = set()
+    subnets: list[ipaddress.IPv4Network] = []
+    seen_nets: set[str] = set()
+    for ad in adapters:
+        for ip_info in getattr(ad, "ips", []) or []:
+            if not getattr(ip_info, "is_IPv4", False):
+                continue
+            ip_str = str(getattr(ip_info, "ip", "") or "")
+            if not ip_str or ip_str.startswith("127.") or ip_str.startswith("169.254."):
+                continue
+            local_ips.add(ip_str)
+            try:
+                net = ipaddress.IPv4Network(f"{ip_str}/24", strict=False)
+            except ValueError:
+                continue
+            net_key = str(net)
+            if net_key not in seen_nets:
+                seen_nets.add(net_key)
+                subnets.append(net)
+
+    if not subnets:
+        return []
+
+    candidate_hosts: list[str] = []
+    for net in subnets[:2]:
+        for host in net.hosts():
+            h = str(host)
+            if h not in local_ips:
+                candidate_hosts.append(h)
+
+    sem = asyncio.Semaphore(128)
+
+    async def _probe_port(host_ip: str) -> Optional[str]:
+        async with sem:
+            writer = None
+            try:
+                _, writer = await asyncio.wait_for(
+                    asyncio.open_connection(host_ip, 62078),
+                    timeout=timeout,
+                )
+                return host_ip
+            except Exception:
+                return None
+            finally:
+                if writer is not None:
+                    with contextlib.suppress(Exception):
+                        writer.close()
+                        await asyncio.wait_for(writer.wait_closed(), timeout=0.3)
+
+    results = await asyncio.gather(*(_probe_port(h) for h in candidate_hosts), return_exceptions=True)
+    return [r for r in results if isinstance(r, str)]
+
+
+def _iter_local_pair_records() -> list[tuple[str, dict[str, Any]]]:
+    """Bilgisayarda kayıtlı iTunes / pymobiledevice3 eşleştirme kayıtlarını döndürür."""
+    folders: list[Path] = []
+    with contextlib.suppress(Exception):
+        folders.append(Path(_get_os_utils().pair_record_path))
+    with contextlib.suppress(Exception):
+        folders.append(create_pairing_records_cache_folder(None))
+
+    records: list[tuple[str, dict[str, Any]]] = []
+    seen_keys: set[str] = set()
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for plist_path in folder.glob("*.plist"):
+            stem = plist_path.stem
+            if stem.lower() == "systemconfiguration" or stem.lower().startswith("remote_"):
+                continue
+            key = _udid_key(stem)
+            if not key or key in seen_keys:
+                continue
+            try:
+                data = plistlib.loads(plist_path.read_bytes())
+            except Exception:
+                continue
+            if not isinstance(data, dict) or not data.get("HostID"):
+                continue
+            if not (data.get("DeviceCertificate") or data.get("HostPrivateKey")):
+                continue
+            seen_keys.add(key)
+            records.append((stem, data))
+    return records
+
+
+async def _find_pair_record(udid: str) -> Optional[dict[str, Any]]:
+    cache = create_pairing_records_cache_folder(None)
+    with contextlib.suppress(Exception):
+        rec = await get_preferred_pair_record(udid, cache)
+        if isinstance(rec, dict):
+            return rec
+    target_key = _udid_key(udid)
+    for stem, data in await asyncio.to_thread(_iter_local_pair_records):
+        if _udid_key(stem) == target_key:
+            return data
+    return None
+
+
+def _pick_preferred_mobdev2_ips(addresses: list[Any]) -> list[str]:
+    """mDNS adreslerini önceliklendirir: önce IPv4, sonra küresel IPv6, en son link-local IPv6."""
+    ipv4s: list[str] = []
+    ipv6_global: list[str] = []
+    ipv6_link: list[str] = []
+    seen: set[str] = set()
+    for addr in addresses or []:
+        ip_str = str(getattr(addr, "ip", "") or "").strip()
+        if not ip_str:
+            continue
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError:
+            continue
+        if ip_obj.is_loopback:
+            continue
+        if isinstance(ip_obj, ipaddress.IPv4Address):
+            if ip_obj.is_link_local:
+                continue
+            if ip_str not in seen:
+                seen.add(ip_str)
+                ipv4s.append(ip_str)
+        else:
+            if ip_obj.is_link_local:
+                full = str(getattr(addr, "full_ip", ip_str) or ip_str)
+                if full not in seen:
+                    seen.add(full)
+                    ipv6_link.append(full)
+            elif ip_str not in seen:
+                seen.add(ip_str)
+                ipv6_global.append(ip_str)
+    return ipv4s + ipv6_global + ipv6_link
+
+
+def _extract_instance_mac(instance_name: str) -> str:
+    if "@" not in (instance_name or ""):
+        return ""
+    return instance_name.split("@", 1)[0].strip().lower()
+
+
+async def _browse_mobdev2_safe(timeout: float = 1.5) -> list[Any]:
+    try:
+        return await asyncio.wait_for(_bonjour.browse_mobdev2(timeout=timeout), timeout=timeout + 2.0)
+    except Exception as err:
+        log.debug("Bonjour mobdev2 taraması başarısız: %s", err)
+        return []
+
+
+async def _discover_wifi_tcp_devices(
+    skip_udid_keys: Optional[set[str]] = None,
+    browse_timeout: float = 1.5,
+    auto_reveal: bool = False,
+    instances: Optional[list[Any]] = None,
+    allow_subnet_scan: bool = True,
+    force_subnet_scan: bool = False,
+) -> list[dict[str, Any]]:
+    """3 kademeli Wi-Fi keşfi (Önbellek IP -> Bonjour mDNS -> Hızlı /24 port 62078 taraması).
+
+    Yalnızca bu bilgisayardaki yerel eşleştirme kaydıyla doğrulanan iPhone'ları döndürür.
+    """
+    global _last_subnet_scan_at
+    _load_wifi_hosts_once()
+    local_records = await asyncio.to_thread(_iter_local_pair_records)
+    if not local_records:
+        return []
+
+    skip_keys = skip_udid_keys or set()
+    all_record_keys = {_udid_key(u) for u, _ in local_records}
+    found: list[dict[str, Any]] = []
+    seen_udids: set[str] = set()
+    probed_ips: set[str] = set()
+
+    def _remaining_keys() -> set[str]:
+        return all_record_keys - skip_keys - seen_udids
+
+    async def _probe_candidate_ip(
+        ip: str,
+        inst_mac: str = "",
+        host_label: str = "",
+    ) -> Optional[dict[str, Any]]:
+        if not ip or ip in probed_ips:
+            return None
+        probed_ips.add(ip)
+
+        cached_udid = _wifi_ip_to_udid.get(ip)
+        if cached_udid and _udid_key(cached_udid) in skip_keys:
+            _save_wifi_host(cached_udid, ip)
+            return {
+                "udid": cached_udid,
+                "ip": ip,
+                "host": host_label,
+                "skippedProbe": True,
+            }
+
+        ordered_records = list(local_records)
+        if inst_mac:
+            ordered_records.sort(
+                key=lambda item: (
+                    0
+                    if cached_udid and _udid_key(item[0]) == _udid_key(cached_udid)
+                    else 1
+                    if str(item[1].get("WiFiMACAddress") or "").strip().lower() == inst_mac
+                    else 2
+                )
+            )
+        elif cached_udid:
+            ordered_records.sort(
+                key=lambda item: 0 if _udid_key(item[0]) == _udid_key(cached_udid) else 1
+            )
+
+        for cand_udid, cand_pr in ordered_records:
+            lc = None
+            try:
+                lc = await asyncio.wait_for(
+                    create_using_tcp(
+                        ip,
+                        identifier=cand_udid,
+                        pair_record=cand_pr,
+                        autopair=False,
+                    ),
+                    timeout=3.5,
+                )
+                if not getattr(lc, "paired", False):
+                    continue
+                vals = getattr(lc, "all_values", {}) or {}
+                real_udid = str(vals.get("UniqueDeviceID") or cand_udid)
+                real_key = _udid_key(real_udid)
+                _save_wifi_host(real_udid, ip)
+
+                dev_mode: Optional[bool] = vals.get("DeveloperModeStatus")
+                if dev_mode is None and hasattr(lc, "get_developer_mode_status"):
+                    with contextlib.suppress(Exception):
+                        dev_mode = await asyncio.wait_for(lc.get_developer_mode_status(), timeout=3.0)
+
+                revealed = real_key in _auto_revealed_udids
+                if dev_mode is False and auto_reveal and real_key not in _auto_revealed_udids:
+                    try:
+                        if await _send_amfi_reveal_on_lockdown(lc):
+                            _auto_revealed_udids.add(real_key)
+                            revealed = True
+                    except Exception as rev_err:
+                        log.info("Wi-Fi otomatik Geliştirici Modu gösterme atlandı (%s): %s", real_key[:8], rev_err)
+
+                return {
+                    "udid": real_udid,
+                    "ip": ip,
+                    "host": host_label,
+                    "name": str(vals.get("DeviceName") or host_label or f"iPhone ({real_udid[:8]}...)"),
+                    "productType": str(vals.get("ProductType") or ""),
+                    "productVersion": str(vals.get("ProductVersion") or ""),
+                    "developerMode": bool(dev_mode) if dev_mode is not None else None,
+                    "developerModeRevealed": revealed,
+                    "skippedProbe": False,
+                }
+            except (OSError, asyncio.TimeoutError, TimeoutError):
+                return None
+            except Exception:
+                continue
+            finally:
+                await _close_lockdown(lc)
+        return None
+
+    def _record_match(entry: Optional[dict[str, Any]]) -> None:
+        if entry is None:
+            return
+        ukey = _udid_key(entry["udid"])
+        if ukey not in seen_udids:
+            seen_udids.add(ukey)
+            found.append(entry)
+
+    # Kademe 1: Önbellekteki (wifi_hosts.json) bilinen IP'leri doğrula
+    for ukey, saved_ip in list(_wifi_tcp_hosts.items()):
+        if not _remaining_keys():
+            break
+        if ukey in seen_udids:
+            continue
+        _record_match(await _probe_candidate_ip(saved_ip))
+
+    if not _remaining_keys():
+        return found
+
+    # Kademe 2: Bonjour mDNS (_apple-mobdev2._tcp)
+    if instances is None:
+        instances = await _browse_mobdev2_safe(timeout=browse_timeout)
+    for inst in instances or []:
+        if not _remaining_keys():
+            break
+        ips = _pick_preferred_mobdev2_ips(getattr(inst, "addresses", []) or [])
+        inst_mac = _extract_instance_mac(str(getattr(inst, "instance", "") or ""))
+        host_label = str(getattr(inst, "host", "") or "").rstrip(".")
+        for ip in ips[:2]:
+            matched = await _probe_candidate_ip(ip, inst_mac=inst_mac, host_label=host_label)
+            if matched is not None:
+                _record_match(matched)
+                break
+
+    if not _remaining_keys():
+        return found
+
+    # Kademe 3: mDNS sessizse (ör. ekran kilitli) yerel /24 alt ağında port 62078 taraması
+    now = time.monotonic()
+    if allow_subnet_scan and (force_subnet_scan or (now - _last_subnet_scan_at) >= _SUBNET_SCAN_COOLDOWN):
+        _last_subnet_scan_at = now
+        open_ips = await _scan_local_lockdown_ips(timeout=0.45)
+        for ip in open_ips:
+            if not _remaining_keys():
+                break
+            _record_match(await _probe_candidate_ip(ip))
+
+    return found
+
+
+@dataclass
+class _DeviceConnection:
+    lockdown: Any
+    transport: str  # "usb" | "wifi_usbmux" | "wifi_tcp"
+    host_ip: Optional[str] = None
+    heartbeat_task: Optional[asyncio.Task] = None
+    heartbeat_service: Any = None
+
+    @property
+    def is_wifi(self) -> bool:
+        return self.transport in ("wifi_usbmux", "wifi_tcp")
+
+    @property
+    def via_label(self) -> str:
+        return "Wi-Fi" if self.is_wifi else "USB"
+
+
+async def _start_lockdown_heartbeat(lockdown) -> tuple[Any, asyncio.Task]:
+    """Wi-Fi lockdown oturumunun iOS tarafından kesilmemesi için heartbeat servisini başlatır."""
+    hb_svc = await asyncio.wait_for(
+        lockdown.start_lockdown_service("com.apple.mobile.heartbeat"),
+        timeout=5.0,
+    )
+
+    async def _hb_loop() -> None:
+        try:
+            while True:
+                await hb_svc.recv_plist()
+                await hb_svc.send_plist({"Command": "Polo"})
+        except (asyncio.CancelledError, Exception):
+            pass
+        finally:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(hb_svc.close(), timeout=1.5)
+
+    task = asyncio.create_task(_hb_loop())
+    return hb_svc, task
+
+
+async def _close_device_connection(conn: Optional[_DeviceConnection]) -> None:
+    if conn is None:
+        return
+    if conn.heartbeat_task is not None and not conn.heartbeat_task.done():
+        conn.heartbeat_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await asyncio.wait_for(conn.heartbeat_task, timeout=1.5)
+    if conn.heartbeat_service is not None:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(conn.heartbeat_service.close(), timeout=1.5)
+    await _close_lockdown(conn.lockdown)
+
+
+async def _open_device_lockdown(
+    udid: str,
+    *,
+    autopair_usb: bool = True,
+    start_heartbeat_for_wifi: bool = True,
+    timeout: float = 10.0,
+) -> _DeviceConnection:
+    """Seçili iPhone'a önce USB, yoksa usbmux Network, o da yoksa Bonjour TCP üzerinden bağlanır."""
+    clean_udid = (udid or "").strip()
+    if not clean_udid:
+        raise ValueError("Önce bir iPhone seçin.")
+
+    usbmux_up = await asyncio.to_thread(check_usbmux_port)
+    if usbmux_up:
+        mux_conn = await resolve_connection_type(clean_udid)
+        if mux_conn == "USB":
+            lc = await asyncio.wait_for(
+                create_using_usbmux(serial=clean_udid, connection_type="USB", autopair=autopair_usb),
+                timeout=min(timeout, 8.0),
+            )
+            vals = getattr(lc, "all_values", {}) or {}
+            await _ensure_wifi_connections_enabled(lc, _udid_key(str(vals.get("UniqueDeviceID") or clean_udid)))
+            return _DeviceConnection(lockdown=lc, transport="usb")
+
+        if mux_conn == "Network":
+            lc = await asyncio.wait_for(
+                create_using_usbmux(serial=clean_udid, connection_type="Network", autopair=False),
+                timeout=max(timeout, 10.0),
+            )
+            try:
+                if not getattr(lc, "paired", True):
+                    raise NotPairedError()
+                hb_svc = None
+                hb_task = None
+                if start_heartbeat_for_wifi:
+                    hb_svc, hb_task = await _start_lockdown_heartbeat(lc)
+                return _DeviceConnection(
+                    lockdown=lc,
+                    transport="wifi_usbmux",
+                    heartbeat_service=hb_svc,
+                    heartbeat_task=hb_task,
+                )
+            except BaseException:
+                await _close_lockdown(lc)
+                raise
+
+    # usbmuxd üzerinde cihaz yoksa (veya Bonjour Service kurulu değilse) doğrudan TCP / mDNS Wi-Fi dene
+    _load_wifi_hosts_once()
+    ukey = _udid_key(clean_udid)
+    pr = await _find_pair_record(clean_udid)
+    ip = _wifi_tcp_hosts.get(ukey)
+
+    async def _try_tcp(target_ip: str) -> Optional[_DeviceConnection]:
+        if pr is None:
+            raise NotPairedError()
+        lc = await asyncio.wait_for(
+            create_using_tcp(
+                target_ip,
+                identifier=clean_udid,
+                pair_record=pr,
+                autopair=False,
+                keep_alive=True,
+            ),
+            timeout=max(timeout, 10.0),
+        )
+        try:
+            if not getattr(lc, "paired", False):
+                raise NotPairedError()
+            hb_svc = None
+            hb_task = None
+            if start_heartbeat_for_wifi:
+                hb_svc, hb_task = await _start_lockdown_heartbeat(lc)
+            return _DeviceConnection(
+                lockdown=lc,
+                transport="wifi_tcp",
+                host_ip=target_ip,
+                heartbeat_service=hb_svc,
+                heartbeat_task=hb_task,
+            )
+        except BaseException:
+            await _close_lockdown(lc)
+            raise
+
+    if ip:
+        try:
+            conn = await _try_tcp(ip)
+            if conn is not None:
+                return conn
+        except NotPairedError:
+            raise
+        except Exception:
+            _wifi_tcp_hosts.pop(ukey, None)
+
+    discovered = await _discover_wifi_tcp_devices(browse_timeout=1.5, force_subnet_scan=True)
+    for item in discovered:
+        if _udid_key(item["udid"]) == ukey:
+            fresh_ip = item["ip"]
+            conn = await _try_tcp(fresh_ip)
+            if conn is not None:
+                return conn
+
+    if not usbmux_up:
+        raise ConnectionFailedToUsbmuxdError()
+    raise DeviceNotFoundError(clean_udid)
+
+
+_remote_pairing_hosts: dict[str, tuple[str, str, int]] = {}
+_remote_pairing_names: dict[str, str] = {}
+
+
+def _get_active_mdns_interfaces() -> tuple[list[str], list[tuple[int, str]]]:
+    """Yalnızca aktif (169.254.x.x APIPA olmayan) ağ arayüzlerinin IPv4 listesini ve IPv6 (ifindex, ip) çiftlerini döndürür."""
+    ipv4_list: list[str] = []
+    v6_ifaces: list[tuple[int, str]] = []
+    if _ifaddr is not None:
+        with contextlib.suppress(Exception):
+            for adapter in _ifaddr.get_adapters():
+                adapter_v4: list[str] = []
+                adapter_v6: list[tuple[int, str]] = []
+                for ip in adapter.ips:
+                    if isinstance(ip.ip, str):
+                        addr = ip.ip.strip()
+                        if (
+                            not addr
+                            or addr.startswith("127.")
+                            or addr == "0.0.0.0"
+                            or addr.startswith("169.254.")
+                        ):
+                            continue
+                        if addr not in adapter_v4:
+                            adapter_v4.append(addr)
+                    elif isinstance(ip.ip, tuple) and ip.ip:
+                        addr = str(ip.ip[0]).strip().split("%", 1)[0]
+                        scope_id = int(ip.ip[2]) if len(ip.ip) >= 3 and ip.ip[2] else 0
+                        lowered = addr.lower()
+                        if not addr or lowered in ("::1", "::"):
+                            continue
+                        if lowered.startswith("fe80:") and scope_id <= 0:
+                            continue
+                        pair = (scope_id, addr)
+                        if pair not in adapter_v6:
+                            adapter_v6.append(pair)
+                if adapter_v4:
+                    for v4 in adapter_v4:
+                        if v4 not in ipv4_list:
+                            ipv4_list.append(v4)
+                    # Aynı aktif bağdaştırıcının link-local IPv6 adresini öncelikli ekle
+                    adapter_v6.sort(key=lambda item: (0 if item[1].lower().startswith("fe80:") else 1))
+                    for pair in adapter_v6:
+                        if pair not in v6_ifaces:
+                            v6_ifaces.append(pair)
+    if not ipv4_list:
+        with contextlib.suppress(OSError):
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                probe.connect(("8.8.8.8", 80))
+                local_ip = probe.getsockname()[0]
+                if local_ip and not local_ip.startswith(("127.", "169.254.")) and local_ip != "0.0.0.0":
+                    ipv4_list.append(local_ip)
+            finally:
+                probe.close()
+    return ipv4_list, v6_ifaces
+
+
+def _get_routable_mdns_addresses() -> list[tuple[int, str]]:
+    """mDNS A/AAAA kayıtları için yalnızca aktif bağdaştırıcıların yönlendirilebilir IP adreslerini döndürür."""
+    ipv4_list, v6_ifaces = _get_active_mdns_interfaces()
+    result: list[tuple[int, str]] = [(socket.AF_INET, ip) for ip in ipv4_list]
+    for _ifindex, v6 in v6_ifaces:
+        if not v6.lower().startswith("fe80:") and (socket.AF_INET6, v6) not in result:
+            result.append((socket.AF_INET6, v6))
+    return result
+
+
+def _install_windows_bonjour_patches() -> None:
+    """Windows çoklu ağ bağdaştırıcısında APIPA / WinError 1231 / tek-soket mDNS sorunlarını giderir."""
+    if sys.platform != "win32":
+        return
+
+    _bonjour._local_addresses = _get_routable_mdns_addresses
+
+    async def _win_bind_ipv4(queue: asyncio.Queue[tuple[bytes, Any]]) -> tuple[Any, socket.socket]:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("0.0.0.0", _bonjour.MDNS_PORT))
+        with contextlib.suppress(OSError):
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        ipv4s, _ = _get_active_mdns_interfaces()
+        joined = False
+        for ip in ipv4s:
+            with contextlib.suppress(OSError):
+                mreq = socket.inet_aton(_bonjour.MDNS_MCAST_V4) + socket.inet_aton(ip)
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+                joined = True
+        if not joined:
+            with contextlib.suppress(OSError):
+                mreq = socket.inet_aton(_bonjour.MDNS_MCAST_V4) + socket.inet_aton("0.0.0.0")
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+        transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+            lambda: _bonjour._DatagramProtocol(queue),
+            sock=s,
+        )
+        return transport, s
+
+    async def _win_bind_ipv6(queue: asyncio.Queue[tuple[bytes, Any]]) -> tuple[Any, socket.socket]:
+        _, v6_ifaces = _get_active_mdns_interfaces()
+        s = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("::", _bonjour.MDNS_PORT))
+        with contextlib.suppress(OSError):
+            s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
+        grp = socket.inet_pton(socket.AF_INET6, _bonjour.MDNS_MCAST_V6)
+        joined_ifaces: set[int] = set()
+        for ifindex, _ip in v6_ifaces:
+            if ifindex > 0 and ifindex not in joined_ifaces:
+                with contextlib.suppress(OSError):
+                    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP, grp + struct.pack("@I", ifindex))
+                    joined_ifaces.add(ifindex)
+        transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+            lambda: _bonjour._DatagramProtocol(queue),
+            sock=s,
+        )
+        return transport, s
+
+    async def _win_open_mdns_sockets() -> tuple[
+        list[tuple[asyncio.DatagramTransport, socket.socket]],
+        asyncio.Queue[tuple[bytes, Any]],
+    ]:
+        queue: asyncio.Queue[tuple[bytes, Any]] = asyncio.Queue()
+        transports: list[tuple[asyncio.DatagramTransport, socket.socket]] = []
+        with contextlib.suppress(OSError):
+            t4, s4 = await _win_bind_ipv4(queue)
+            transports.append((t4, s4))
+        _, v6_ifaces = _get_active_mdns_interfaces()
+        if any(ifindex > 0 for ifindex, _ in v6_ifaces):
+            with contextlib.suppress(OSError):
+                t6, s6 = await _win_bind_ipv6(queue)
+                transports.append((t6, s6))
+        if not transports:
+            raise RuntimeError("Failed to open mDNS sockets (UDP/5353)")
+        return transports, queue
+
+    async def _win_send_query_all(
+        transports: list[tuple[asyncio.DatagramTransport, socket.socket]],
+        pkt: bytes,
+    ) -> None:
+        # Yanıtların geri dönebilmesi için geçici soket değil, halihazırda 5353'e bağlı soket üzerinden
+        # senkron sock.sendto kullan (Proactor overlapped [WinError 1231] ve kapalı port sorununu önler).
+        ipv4s, v6_ifaces = _get_active_mdns_interfaces()
+        v6_ids = list(dict.fromkeys(ifindex for ifindex, _ip in v6_ifaces if ifindex > 0))
+        for _transport, sock in transports:
+            if sock.family == socket.AF_INET:
+                if ipv4s:
+                    for ip in ipv4s:
+                        with contextlib.suppress(OSError):
+                            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                            sock.sendto(pkt, (_bonjour.MDNS_MCAST_V4, _bonjour.MDNS_PORT))
+                else:
+                    with contextlib.suppress(OSError):
+                        sock.sendto(pkt, (_bonjour.MDNS_MCAST_V4, _bonjour.MDNS_PORT))
+            elif sock.family == socket.AF_INET6:
+                for ifindex in v6_ids:
+                    with contextlib.suppress(OSError):
+                        sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_IF, ifindex)
+                        sock.sendto(pkt, (_bonjour.MDNS_MCAST_V6, _bonjour.MDNS_PORT, 0, ifindex))
+
+    _bonjour._bind_ipv4 = _win_bind_ipv4
+    _bonjour._open_mdns_sockets = _win_open_mdns_sockets
+    _bonjour._send_query_all = _win_send_query_all
+
+
+_install_windows_bonjour_patches()
+
+
+def _parse_mdns_questions_with_class(data: bytes) -> list[tuple[str, int, int]]:
+    if len(data) < 12:
+        return []
+    _, _, qd, _, _, _ = struct.unpack("!HHHHHH", data[:12])
+    off = 12
+    questions: list[tuple[str, int, int]] = []
+    for _ in range(qd):
+        try:
+            name, off = _bonjour.decode_name(data, off)
+        except Exception:
+            break
+        if off + 4 > len(data):
+            break
+        qtype, qclass = struct.unpack("!HH", data[off : off + 4])
+        off += 4
+        questions.append((name, qtype, qclass))
+    return questions
+
+
+class _WindowsMDNSResponder:
+    """Windows çoklu ağ arayüzünde tek-soket IPv4 + aktif IPv6 mDNS yayıncısı (APIPA sızdırmaz, QU destekli)."""
+
+    TTL = 120
+    HOST_TTL = 120
+    SD_ENUM = "_services._dns-sd._udp.local."
+
+    def __init__(
+        self,
+        service_type: str,
+        instance_name: str,
+        port: int,
+        properties: dict[str, str],
+        hostname: Optional[str] = None,
+    ) -> None:
+        self.service_type = service_type if service_type.endswith(".") else service_type + "."
+        self.instance_name = instance_name
+        self.instance_fqdn = f"{instance_name}.{self.service_type}"
+        self.port = int(port)
+        self.properties = dict(properties)
+        raw_host = hostname or f"{instance_name.split('.')[0]}.local."
+        self.hostname = raw_host if raw_host.endswith(".") else raw_host + "."
+        ipv4s, v6_ifaces = _get_active_mdns_interfaces()
+        self.ipv4_addresses = ipv4s
+        self.v6_ifaces = v6_ifaces
+        self.ipv6_addresses: list[str] = list(dict.fromkeys(ip for _ifindex, ip in v6_ifaces))
+        self.v6_ifindexes: list[int] = list(dict.fromkeys(ifindex for ifindex, _ip in v6_ifaces if ifindex > 0))
+        self._sock4: Optional[socket.socket] = None
+        self._sock6: Optional[socket.socket] = None
+        self._serve_tasks: list[asyncio.Task[None]] = []
+        self._announce_task: Optional[asyncio.Task[None]] = None
+        self._seen_peers: set[str] = set()
+        self._logged_queries: set[tuple[str, str]] = set()
+
+    def _address_records(self, ttl: Optional[int] = None) -> list[bytes]:
+        effective_ttl = self.HOST_TTL if ttl is None else ttl
+        records: list[bytes] = []
+        for ip in self.ipv4_addresses:
+            with contextlib.suppress(OSError):
+                records.append(
+                    _bonjour._build_rr(
+                        self.hostname,
+                        _bonjour.QTYPE_A,
+                        socket.inet_pton(socket.AF_INET, ip),
+                        effective_ttl,
+                        cache_flush=True,
+                    )
+                )
+        for ip6 in self.ipv6_addresses:
+            with contextlib.suppress(OSError):
+                records.append(
+                    _bonjour._build_rr(
+                        self.hostname,
+                        _bonjour.QTYPE_AAAA,
+                        socket.inet_pton(socket.AF_INET6, ip6),
+                        effective_ttl,
+                        cache_flush=True,
+                    )
+                )
+        return records
+
+    def _all_records(self, ttl: Optional[int] = None, include_sd_enum: bool = False) -> tuple[list[bytes], list[bytes]]:
+        effective_ttl = self.TTL if ttl is None else ttl
+        ptr = _bonjour._build_rr(
+            self.service_type,
+            _bonjour.QTYPE_PTR,
+            _bonjour.encode_name(self.instance_fqdn),
+            effective_ttl,
+            cache_flush=False,
+        )
+        srv = _bonjour._build_rr(
+            self.instance_fqdn,
+            _bonjour.QTYPE_SRV,
+            _bonjour._encode_srv(0, 0, self.port, self.hostname),
+            effective_ttl,
+            cache_flush=True,
+        )
+        txt = _bonjour._build_rr(
+            self.instance_fqdn,
+            _bonjour.QTYPE_TXT,
+            _bonjour._encode_txt(self.properties),
+            effective_ttl,
+            cache_flush=True,
+        )
+        answers = [ptr, srv, txt]
+        if include_sd_enum:
+            sd_ptr = _bonjour._build_rr(
+                self.SD_ENUM,
+                _bonjour.QTYPE_PTR,
+                _bonjour.encode_name(self.service_type),
+                effective_ttl,
+                cache_flush=False,
+            )
+            answers.insert(0, sd_ptr)
+        additionals = self._address_records(ttl=effective_ttl) if effective_ttl else []
+        return answers, additionals
+
+    @staticmethod
+    def _build_message(answers: list[bytes], additionals: list[bytes]) -> bytes:
+        header = struct.pack("!HHHHHH", 0, 0x8400, 0, len(answers), 0, len(additionals))
+        return header + b"".join(answers) + b"".join(additionals)
+
+    def _send_multicast(self, packet: bytes) -> None:
+        if self._sock4 is not None:
+            dest4 = (_bonjour.MDNS_MCAST_V4, _bonjour.MDNS_PORT)
+            if self.ipv4_addresses:
+                for ip in self.ipv4_addresses:
+                    with contextlib.suppress(OSError):
+                        self._sock4.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                        self._sock4.sendto(packet, dest4)
+            else:
+                with contextlib.suppress(OSError):
+                    self._sock4.sendto(packet, dest4)
+        if self._sock6 is not None and self.v6_ifindexes:
+            for ifindex in self.v6_ifindexes:
+                with contextlib.suppress(OSError):
+                    self._sock6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_IF, ifindex)
+                    self._sock6.sendto(packet, (_bonjour.MDNS_MCAST_V6, _bonjour.MDNS_PORT, 0, ifindex))
+
+    def _send_unicast(self, packet: bytes, peer_addr: Any, sock: socket.socket) -> None:
+        with contextlib.suppress(OSError):
+            sock.sendto(packet, peer_addr)
+
+    def _announce(self, ttl: Optional[int] = None) -> None:
+        answers, additionals = self._all_records(ttl=ttl)
+        self._send_multicast(self._build_message(answers, additionals))
+
+    def _matches(self, name: str, qtype: int) -> tuple[bool, bool]:
+        clean = (name if name.endswith(".") else name + ".").lower()
+        if clean == self.SD_ENUM.lower() and qtype in (_bonjour.QTYPE_PTR, 255):
+            return True, True
+        if clean == self.service_type.lower() and qtype in (_bonjour.QTYPE_PTR, 255):
+            return True, False
+        if clean == self.instance_fqdn.lower() and qtype in (_bonjour.QTYPE_SRV, _bonjour.QTYPE_TXT, 255):
+            return True, False
+        if clean == self.hostname.lower() and qtype in (_bonjour.QTYPE_A, _bonjour.QTYPE_AAAA, 255):
+            return True, False
+        return False, False
+
+    async def _serve_sock(self, sock: socket.socket, is_v6: bool) -> None:
+        loop = asyncio.get_running_loop()
+        local_ips = set(self.ipv4_addresses) | set(self.ipv6_addresses) | {"127.0.0.1", "::1"}
+        while True:
+            try:
+                data, pkt_addr = await loop.sock_recvfrom(sock, 4096)
+            except asyncio.CancelledError:
+                return
+            except OSError:
+                await asyncio.sleep(0.05)
+                continue
+            if len(data) < 12:
+                continue
+            flags = struct.unpack("!H", data[2:4])[0]
+            if flags & 0x8000:
+                continue
+            questions = _parse_mdns_questions_with_class(data)
+            if not questions:
+                continue
+            peer_ip = str(pkt_addr[0]).split("%", 1)[0] if isinstance(pkt_addr, tuple) and pkt_addr else "?"
+            if peer_ip not in local_ips and len(self._logged_queries) < 15:
+                for qname, _qt, _qc in questions[:2]:
+                    key = (peer_ip, qname.lower())
+                    if key not in self._logged_queries:
+                        self._logged_queries.add(key)
+                        log.info("mDNS sorgusu (%s): %s -> %s", "IPv6" if is_v6 else "IPv4", pkt_addr, qname)
+
+            matched = False
+            include_sd = False
+            wants_unicast = isinstance(pkt_addr, tuple) and len(pkt_addr) >= 2 and int(pkt_addr[1]) != _bonjour.MDNS_PORT
+            for name, qtype, qclass in questions:
+                hit, is_sd = self._matches(name, qtype)
+                if hit:
+                    matched = True
+                    if is_sd:
+                        include_sd = True
+                    if qclass & 0x8000:
+                        wants_unicast = True
+            if matched:
+                if peer_ip not in local_ips and peer_ip not in self._seen_peers:
+                    self._seen_peers.add(peer_ip)
+                    log.info("RemotePairing mDNS sorgusu yanıtlandı (%s): %s", "IPv6" if is_v6 else "IPv4", pkt_addr)
+                answers, additionals = self._all_records(include_sd_enum=include_sd)
+                msg = self._build_message(answers, additionals)
+                if wants_unicast:
+                    self._send_unicast(msg, pkt_addr, sock)
+                self._send_multicast(msg)
+
+    async def _announce_loop(self) -> None:
+        try:
+            for delay in (0.0, 0.3, 1.0):
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                self._announce()
+            while True:
+                await asyncio.sleep(2.5)
+                self._announce()
+        except asyncio.CancelledError:
+            return
+
+    async def __aenter__(self) -> "_WindowsMDNSResponder":
+        s4 = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        s4.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s4.bind(("0.0.0.0", _bonjour.MDNS_PORT))
+        with contextlib.suppress(OSError):
+            s4.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        with contextlib.suppress(OSError):
+            s4.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+        for ip in self.ipv4_addresses:
+            with contextlib.suppress(OSError):
+                mreq = socket.inet_aton(_bonjour.MDNS_MCAST_V4) + socket.inet_aton(ip)
+                s4.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+        s4.setblocking(False)
+        self._sock4 = s4
+        self._serve_tasks.append(asyncio.create_task(self._serve_sock(s4, False)))
+
+        if self.v6_ifindexes:
+            with contextlib.suppress(OSError):
+                s6 = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+                s6.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s6.bind(("::", _bonjour.MDNS_PORT))
+                with contextlib.suppress(OSError):
+                    s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
+                with contextlib.suppress(OSError):
+                    s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_LOOP, 1)
+                grp = socket.inet_pton(socket.AF_INET6, _bonjour.MDNS_MCAST_V6)
+                for ifindex in self.v6_ifindexes:
+                    with contextlib.suppress(OSError):
+                        s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP, grp + struct.pack("@I", ifindex))
+                s6.setblocking(False)
+                self._sock6 = s6
+                self._serve_tasks.append(asyncio.create_task(self._serve_sock(s6, True)))
+
+        self._announce_task = asyncio.create_task(self._announce_loop())
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        tasks = list(self._serve_tasks)
+        if self._announce_task is not None:
+            tasks.append(self._announce_task)
+        for t in tasks:
+            t.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await t
+        self._serve_tasks.clear()
+        self._announce_task = None
+        with contextlib.suppress(Exception):
+            self._announce(ttl=0)
+        for s in (self._sock4, self._sock6):
+            if s is not None:
+                with contextlib.suppress(OSError):
+                    s.close()
+        self._sock4 = None
+        self._sock6 = None
+
+
+async def _serve_pairable_host_safe(
+    host_info: Any,
+    *,
+    port: int = 0,
+    pin_callback: Optional[Callable[[str], Any]] = None,
+    timeout: Optional[float] = 180.0,
+    on_advertising: Optional[Callable[[int, list[str]], None]] = None,
+) -> Any:
+    """Windows çoklu ağ arayüzünde çift yığın (IPv4 + aktif IPv6) güvenli mDNS ile RemotePairing yayınını sunar."""
+    if sys.platform != "win32":
+        return await _tunnel_service.serve_pairable_host(
+            host_info, port=port, pin_callback=pin_callback, timeout=timeout
+        )
+
+    paired: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if paired.done():
+            writer.close()
+            return
+        peer = writer.get_extra_info("peername")
+        log.info("RemotePairing cihaz bağlandı: %s", peer)
+        host = _tunnel_service.PairableHost(reader, writer, host_info)
+        try:
+            peer_device = await host.accept(pin_callback)
+            record_path = host.save_pair_record()
+            if not paired.done():
+                paired.set_result(_tunnel_service.PairableHostResult(peer_device=peer_device, record_path=record_path))
+        except asyncio.IncompleteReadError as exc:
+            if not exc.partial:
+                log.debug("RemotePairing boş TCP yoklaması kapatıldı (%s)", peer)
+            else:
+                log.warning("RemotePairing bağlantı kesildi (%s): %r", peer, exc)
+                if not paired.done():
+                    paired.set_exception(exc)
+        except Exception as exc:
+            log.warning("RemotePairing eşleşme hatası (%s): %r", peer, exc)
+            if not paired.done():
+                paired.set_exception(exc)
+        finally:
+            with contextlib.suppress(Exception):
+                await host.close()
+
+    server4 = await asyncio.start_server(handle, host="0.0.0.0", port=port)
+    bound_port = int(server4.sockets[0].getsockname()[1])
+    server6 = None
+    with contextlib.suppress(OSError):
+        server6 = await asyncio.start_server(handle, host="::", port=bound_port)
+
+    txt = host_info.mdns_txt_records()
+    responder = _WindowsMDNSResponder(
+        _tunnel_service.REMOTEPAIRING_PAIRABLE_HOST_SERVICE_NAME,
+        host_info.identifier,
+        bound_port,
+        txt,
+    )
+    async with contextlib.AsyncExitStack() as stack:
+        await stack.enter_async_context(server4)
+        if server6 is not None:
+            await stack.enter_async_context(server6)
+        await stack.enter_async_context(responder)
+        log.info(
+            "RemotePairing mDNS yayını başladı: name=%r id=%s port=%d ipv4=%s ipv6=%s tcp6=%s",
+            host_info.name,
+            host_info.identifier,
+            bound_port,
+            responder.ipv4_addresses,
+            responder.ipv6_addresses,
+            server6 is not None,
+        )
+        if on_advertising is not None:
+            with contextlib.suppress(Exception):
+                on_advertising(bound_port, list(responder.ipv4_addresses))
+        if timeout is not None:
+            return await asyncio.wait_for(asyncio.shield(paired), timeout)
+        return await paired
+
+
+def list_remote_pairing_records() -> list[dict[str, Any]]:
+    """Bilgisayardaki Wi-Fi RemotePairing (~/.pymobiledevice3/remote_*) kayıtlarını listeler."""
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    with contextlib.suppress(Exception):
+        for p in iter_remote_pair_records():
+            if not p.is_file():
+                continue
+            name = p.name
+            if not name.startswith("remote_"):
+                continue
+            ident = name[len("remote_") :].rsplit(".", 1)[0]
+            key = _udid_key(ident)
+            if not ident or key in seen:
+                continue
+            seen.add(key)
+            mtime_str = "-"
+            with contextlib.suppress(Exception):
+                mtime_str = datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            items.append({"udid": ident, "path": str(p), "mtime": mtime_str})
+    return items
+
+
+def delete_remote_pairing_record(udid: str) -> dict[str, Any]:
+    """Seçili RemotePairing eşleştirme kaydını siler."""
+    target_key = _udid_key(udid)
+    if not target_key:
+        return {"ok": False, "message": "Geçersiz cihaz kimliği."}
+    removed = 0
+    with contextlib.suppress(Exception):
+        for p in iter_remote_pair_records():
+            ident = p.name[len("remote_") :].rsplit(".", 1)[0] if p.name.startswith("remote_") else ""
+            if _udid_key(ident) == target_key:
+                p.unlink(missing_ok=True)
+                removed += 1
+    _remote_pairing_hosts.pop(target_key, None)
+    if removed == 0:
+        return {"ok": False, "message": "Silinecek RemotePairing kaydı bulunamadı."}
+    return {"ok": True, "message": "RemotePairing eşleştirme kaydı silindi.", "records": list_remote_pairing_records()}
+
+
+class RemotePairingManager:
+    """iOS 17+ cihazlarla USB/iTunes olmadan Wi-Fi üzerinden 6 haneli PIN ile RemotePairing eşleştirmesi yapar."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._task: Optional[asyncio.Task] = None
+        self._state: dict[str, Any] = {
+            "state": "idle",
+            "hostName": platform.node() or "Windows PC",
+            "pin": None,
+            "udid": None,
+            "deviceName": None,
+            "recordPath": None,
+            "port": None,
+            "advertisedIps": [],
+            "message": "Wi-Fi ile kablosuz eşleştirme başlatılmadı.",
+            "error": None,
+        }
+
+    def status(self) -> dict[str, Any]:
+        snap = dict(self._state)
+        snap["records"] = list_remote_pairing_records()
+        return snap
+
+    async def start(self, host_name: str = "", fresh: bool = False, timeout: float = 180.0) -> dict[str, Any]:
+        async with self._lock:
+            await self._stop_unlocked()
+            clean_name = (host_name or "").strip() or platform.node() or "Windows PC"
+            self._state = {
+                "state": "advertising",
+                "hostName": clean_name,
+                "pin": None,
+                "udid": None,
+                "deviceName": None,
+                "recordPath": None,
+                "port": None,
+                "advertisedIps": [],
+                "message": (
+                    f"Ağda '{clean_name}' adıyla yayın yapılıyor. iPhone'da Ayarlar -> Gizlilik ve Güvenlik -> "
+                    "Geliştirici Modu (veya Ayarlar -> Geliştirici -> Eşlenmiş Bilgisayarlar) ekranını açıp bu bilgisayarı seçin."
+                ),
+                "error": None,
+            }
+            self._task = asyncio.create_task(self._run_pair_host(clean_name, fresh=fresh, timeout=timeout))
+            return self.status()
+
+    async def stop(self) -> dict[str, Any]:
+        async with self._lock:
+            await self._stop_unlocked()
+            self._state.update({
+                "state": "idle",
+                "pin": None,
+                "port": None,
+                "advertisedIps": [],
+                "message": "Wi-Fi eşleştirme yayını durduruldu.",
+                "error": None,
+            })
+            return self.status()
+
+    async def _stop_unlocked(self) -> None:
+        task = self._task
+        self._task = None
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await asyncio.wait_for(task, timeout=3.0)
+
+    async def _run_pair_host(self, host_name: str, *, fresh: bool, timeout: float) -> None:
+        try:
+            if fresh:
+                host_info = _tunnel_service.PairableHostInfo(
+                    name=host_name,
+                    model="Mac17,7",
+                    identifier=str(uuid.uuid4()).upper(),
+                )
+            else:
+                host_info = _tunnel_service.PairableHostInfo(name=host_name, model="Mac17,7")
+
+            def _on_pin(pin: str) -> None:
+                self._state.update({
+                    "state": "pin_ready",
+                    "pin": str(pin),
+                    "message": "iPhone ekranındaki kutuya bu 6 haneli kodu girin.",
+                    "error": None,
+                })
+
+            def _on_advertising(bound_port: int, ips: list[str]) -> None:
+                ip_text = ", ".join(f"{ip}:{bound_port}" for ip in ips) if ips else f"port {bound_port}"
+                self._state.update({
+                    "port": bound_port,
+                    "advertisedIps": ips,
+                    "message": (
+                        f"Ağda '{host_name}' ({ip_text}) adıyla yayın yapılıyor. iPhone'da Ayarlar -> "
+                        "Gizlilik ve Güvenlik -> Geliştirici Modu (veya Ayarlar -> Geliştirici -> Eşlenmiş Bilgisayarlar) "
+                        "ekranını açıp bu bilgisayarı seçin."
+                    ),
+                })
+
+            result = await _serve_pairable_host_safe(
+                host_info,
+                port=0,
+                pin_callback=_on_pin,
+                timeout=timeout,
+                on_advertising=_on_advertising,
+            )
+            udid = str(result.peer_device.udid)
+            dev_name = str(result.peer_device.name)
+            if udid and dev_name:
+                _remote_pairing_names[_udid_key(udid)] = dev_name
+            self._state.update({
+                "state": "paired",
+                "pin": None,
+                "udid": udid,
+                "deviceName": dev_name,
+                "recordPath": str(result.record_path),
+                "message": f"'{dev_name}' ile Wi-Fi RemotePairing eşleştirmesi tamamlandı!",
+                "error": None,
+            })
+            log.info("RemotePairing tamamlandı: %s (%s)", dev_name, udid)
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError:
+            self._state.update({
+                "state": "error",
+                "pin": None,
+                "message": "Eşleştirme zaman aşımına uğradı.",
+                "error": (
+                    "Süre doldu (iPhone bağlanmadı). Telefonda Ayarlar -> Gizlilik ve Güvenlik -> Geliştirici Modu "
+                    "(veya Geliştirici -> Eşlenmiş Bilgisayarlar) ekranının açık olduğundan ve Windows Güvenlik "
+                    "Duvarı'nın yerel ağa izin verdiğinden emin olun."
+                ),
+            })
+        except OSError as err:
+            self._state.update({
+                "state": "error",
+                "pin": None,
+                "message": "Ağ yayını başlatılamadı.",
+                "error": f"mDNS / ağ soketi açılamadı ({err}). Windows Güvenlik Duvarı veya port 5353 kısıtlı olabilir.",
+            })
+        except Exception as err:
+            log.exception("RemotePairing hatası: %s", err)
+            self._state.update({
+                "state": "error",
+                "pin": None,
+                "message": "Wi-Fi eşleştirme başarısız oldu.",
+                "error": f"Eşleştirme başarısız ({type(err).__name__}): {err}",
+            })
+
+
+def _read_remote_pairing_record_meta(udid_key: str) -> dict[str, Any]:
+    """~/.pymobiledevice3/remote_<udid>.plist dosyasından peer_name / peer_model bilgisini okur."""
+    with contextlib.suppress(Exception):
+        for rp in iter_remote_pair_records():
+            if not rp.is_file() or not rp.name.startswith("remote_"):
+                continue
+            ident = rp.name[len("remote_") :].rsplit(".", 1)[0]
+            if _udid_key(ident) == udid_key:
+                rec = plistlib.loads(rp.read_bytes())
+                if isinstance(rec, dict):
+                    return rec
+    return {}
+
+
+async def _discover_remote_pairing_devices(
+    skip_udid_keys: Optional[set[str]] = None,
+    timeout: float = 1.5,
+) -> list[dict[str, Any]]:
+    """~/.pymobiledevice3/remote_* kaydı bulunan ve Wi-Fi'da RemotePairing ile erişilebilir cihazları bulur."""
+    paired_ids = list(_tunnel_service.iter_remote_paired_identifiers())
+    if not paired_ids:
+        return []
+    skip_keys = skip_udid_keys or set()
+
+    answers: list[Any] = []
+    try:
+        answers = await asyncio.wait_for(_bonjour.browse_remotepairing(timeout=timeout), timeout=timeout + 2.0)
+    except Exception as err:
+        log.debug("RemotePairing Bonjour taraması atlandı: %s", err)
+
+    _, v6_ifaces = _get_active_mdns_interfaces()
+    default_ifindex = next((idx for idx, _ in v6_ifaces if idx > 0), 0)
+
+    candidates: list[tuple[str, int]] = []
+    seen_hp: set[tuple[str, int]] = set()
+    for ans in answers:
+        port = int(getattr(ans, "port", 0) or 0)
+        if not port:
+            continue
+        v4_hosts: list[str] = []
+        v6_hosts: list[str] = []
+        for addr in getattr(ans, "addresses", []) or []:
+            ip = str(getattr(addr, "ip", "") or "").split("%", 1)[0].strip()
+            if not ip:
+                continue
+            if "." in ip:
+                if not ip.startswith(("127.", "169.254.")) and ip not in v4_hosts:
+                    v4_hosts.append(ip)
+            else:
+                low = ip.lower()
+                if low in ("::1", "::"):
+                    continue
+                if low.startswith("fe80:") and default_ifindex > 0:
+                    scoped = f"{ip}%{default_ifindex}"
+                    if scoped not in v6_hosts:
+                        v6_hosts.append(scoped)
+                elif not low.startswith("fe80:") and ip not in v6_hosts:
+                    v6_hosts.append(ip)
+        for host in (v4_hosts if v4_hosts else v6_hosts):
+            if (host, port) not in seen_hp:
+                seen_hp.add((host, port))
+                candidates.append((host, port))
+
+    found: list[dict[str, Any]] = []
+    seen_udids: set[str] = set()
+
+    async def _probe_pair(ident: str, host: str, port: int) -> bool:
+        ukey = _udid_key(ident)
+        if ukey in seen_udids:
+            return True
+        svc = None
+        try:
+            svc = await asyncio.wait_for(
+                _tunnel_service.create_core_device_tunnel_service_using_remotepairing(
+                    ident, host, port, autopair=False
+                ),
+                timeout=3.5,
+            )
+        except Exception:
+            return False
+        finally:
+            if svc is not None:
+                with contextlib.suppress(Exception):
+                    await svc.close()
+
+        _remote_pairing_hosts[ukey] = (ident, host, port)
+        seen_udids.add(ukey)
+        meta = _read_remote_pairing_record_meta(ukey)
+        display_name = _remote_pairing_names.get(ukey) or str(meta.get("peer_name") or "").strip()
+        if display_name:
+            _remote_pairing_names[ukey] = display_name
+        product_type = str(meta.get("peer_model") or "").strip()
+        found.append({
+            "udid": ident,
+            "ip": host,
+            "port": port,
+            "name": display_name or f"iPhone ({ident[:8]}...)",
+            "productType": product_type,
+            "alreadyListed": ukey in skip_keys,
+        })
+        return True
+
+    for host, port in candidates:
+        for ident in paired_ids:
+            if _udid_key(ident) in seen_udids:
+                continue
+            await _probe_pair(ident, host, port)
+
+    if not found and _remote_pairing_hosts:
+        for ident, host, port in list(_remote_pairing_hosts.values()):
+            await _probe_pair(ident, host, port)
+
+    return found
+
+
+async def _find_remote_pairing_target(udid: str) -> Optional[tuple[str, str, int]]:
+    ukey = _udid_key(udid)
+    cached = _remote_pairing_hosts.get(ukey)
+    if cached is not None:
+        return cached
+    await _discover_remote_pairing_devices(timeout=2.0)
+    return _remote_pairing_hosts.get(ukey)
+
+
+class _RemotePairingUserspaceTunnel:
+    """USB/iTunes olmadan RemotePairing (Wi-Fi) üzerinden no-root userspace RSD tüneli kurar."""
+
+    def __init__(self, identifier: str, hostname: str, port: int) -> None:
+        self._identifier = identifier
+        self._hostname = hostname
+        self._port = port
+        self.rsd: Optional[RemoteServiceDiscoveryService] = None
+        self.tun: Optional[userspace_tunnel.UserspaceTun] = None
+        self._exit_stack: Optional[contextlib.AsyncExitStack] = None
+        self._transport_watcher: Optional[asyncio.Task[None]] = None
+
+    async def aopen(self) -> RemoteServiceDiscoveryService:
+        if self.rsd is not None:
+            return self.rsd
+        async with userspace_tunnel._lifecycle_lock():
+            if userspace_tunnel._active_tunnel is not None:
+                raise RuntimeError("Zaten aktif bir userspace tüneli var.")
+            _tunnel_service.USE_USERSPACE_TUNNEL = True
+            stack = contextlib.AsyncExitStack()
+            try:
+                provider = await _tunnel_service.create_core_device_tunnel_service_using_remotepairing(
+                    self._identifier, self._hostname, self._port, autopair=False
+                )
+                stack.push_async_callback(provider.close)
+                tunnel_result = await stack.enter_async_context(provider.start_tcp_tunnel())
+                self.tun = tunnel_result.client.tun
+                self.tun.set_peer(tunnel_result.address)
+                dial_plane = await stack.enter_async_context(
+                    userspace_tunnel.UserspaceDialPlane(self.tun, tunnel_result.address)
+                )
+                rsd = RemoteServiceDiscoveryService(
+                    (tunnel_result.address, tunnel_result.port),
+                    open_connection=dial_plane.dial,
+                    auxiliary_metadata=tunnel_result.auxiliary_metadata,
+                )
+                stack.push_async_callback(rsd.close)
+                await rsd.connect()
+            except BaseException:
+                await stack.aclose()
+                _tunnel_service.USE_USERSPACE_TUNNEL = False
+                self.tun = None
+                raise
+
+            self._exit_stack = stack
+            self.rsd = rsd
+            userspace_tunnel._active_tunnel = self  # type: ignore[assignment]
+            userspace_tunnel.USERSPACE_ACTIVE = True
+            self._transport_watcher = asyncio.create_task(self._watch_transport_closed(tunnel_result.client))
+            return rsd
+
+    async def _watch_transport_closed(self, client: Any) -> None:
+        with contextlib.suppress(Exception):
+            await client.wait_closed()
+        if self._exit_stack is None:
+            return
+        with contextlib.suppress(Exception):
+            await self.aclose()
+
+    async def aclose(self) -> None:
+        async with userspace_tunnel._lifecycle_lock():
+            if self._exit_stack is None:
+                return
+            stack, self._exit_stack = self._exit_stack, None
+            watcher, self._transport_watcher = self._transport_watcher, None
+            if watcher is not None and watcher is not asyncio.current_task():
+                watcher.cancel()
+            self.rsd = None
+            self.tun = None
+            if userspace_tunnel._active_tunnel is self:
+                userspace_tunnel._active_tunnel = None
+                userspace_tunnel.USERSPACE_ACTIVE = False
+                _tunnel_service.USE_USERSPACE_TUNNEL = False
+            await stack.aclose()
+
+
+class _LockdownUserspaceTunnel:
+    """Açık bir Lockdown bağlantısı (Wi-Fi TCP veya usbmux) üzerinden no-root userspace RSD tüneli kurar."""
+
+    def __init__(self, lockdown: Any) -> None:
+        self._lockdown = lockdown
+        self.rsd: Optional[RemoteServiceDiscoveryService] = None
+        self.tun: Optional[userspace_tunnel.UserspaceTun] = None
+        self._exit_stack: Optional[contextlib.AsyncExitStack] = None
+        self._transport_watcher: Optional[asyncio.Task[None]] = None
+
+    async def aopen(self) -> RemoteServiceDiscoveryService:
+        if self.rsd is not None:
+            return self.rsd
+        async with userspace_tunnel._lifecycle_lock():
+            if userspace_tunnel._active_tunnel is not None:
+                raise RuntimeError("Zaten aktif bir userspace tüneli var.")
+            _tunnel_service.USE_USERSPACE_TUNNEL = True
+            stack = contextlib.AsyncExitStack()
+            try:
+                provider = await _tunnel_service.CoreDeviceTunnelProxy.create(self._lockdown)
+                stack.push_async_callback(provider.close)
+                tunnel_result = await stack.enter_async_context(provider.start_tcp_tunnel())
+                self.tun = tunnel_result.client.tun
+                self.tun.set_peer(tunnel_result.address)
+                dial_plane = await stack.enter_async_context(
+                    userspace_tunnel.UserspaceDialPlane(self.tun, tunnel_result.address)
+                )
+                rsd = RemoteServiceDiscoveryService(
+                    (tunnel_result.address, tunnel_result.port),
+                    open_connection=dial_plane.dial,
+                    auxiliary_metadata=tunnel_result.auxiliary_metadata,
+                )
+                stack.push_async_callback(rsd.close)
+                await rsd.connect()
+            except BaseException:
+                await stack.aclose()
+                _tunnel_service.USE_USERSPACE_TUNNEL = False
+                self.tun = None
+                raise
+
+            self._exit_stack = stack
+            self.rsd = rsd
+            userspace_tunnel._active_tunnel = self  # type: ignore[assignment]
+            userspace_tunnel.USERSPACE_ACTIVE = True
+            self._transport_watcher = asyncio.create_task(self._watch_transport_closed(tunnel_result.client))
+            return rsd
+
+    async def _watch_transport_closed(self, client: Any) -> None:
+        with contextlib.suppress(Exception):
+            await client.wait_closed()
+        if self._exit_stack is None:
+            return
+        with contextlib.suppress(Exception):
+            await self.aclose()
+
+    async def aclose(self) -> None:
+        async with userspace_tunnel._lifecycle_lock():
+            if self._exit_stack is None:
+                return
+            stack, self._exit_stack = self._exit_stack, None
+            watcher, self._transport_watcher = self._transport_watcher, None
+            if watcher is not None and watcher is not asyncio.current_task():
+                watcher.cancel()
+            self.rsd = None
+            self.tun = None
+            if userspace_tunnel._active_tunnel is self:
+                userspace_tunnel._active_tunnel = None
+                userspace_tunnel.USERSPACE_ACTIVE = False
+                _tunnel_service.USE_USERSPACE_TUNNEL = False
+            await stack.aclose()
+
+
 def _parse_major_version(version: Optional[str]) -> int:
     if not version:
         return 0
@@ -264,12 +1909,12 @@ def _translate_device_error(error: Exception) -> tuple[str, str]:
     if isinstance(error, DeviceNotFoundError):
         return (
             "cihaz_yok",
-            "Seçili iPhone USB üzerinden bulunamadı. Kabloyu kontrol edip cihazları yenileyin.",
+            "Seçili iPhone bulunamadı. USB kablosunu kontrol edin veya Wi-Fi yansıtmada telefonun aynı ağda olduğunu doğrulayın; cihazları yenileyin.",
         )
     if isinstance(error, (ConnectionTerminatedError, MuxException, ConnectionError)):
         return (
             "baglanti_koptu",
-            "iPhone USB bağlantısı kesildi. Kabloyu çıkarıp tekrar takın.",
+            "iPhone bağlantısı kesildi. USB kablosunu kontrol edin veya Wi-Fi ağ bağlantısını doğrulayıp tekrar deneyin.",
         )
     if isinstance(error, asyncio.IncompleteReadError):
         return (
@@ -278,12 +1923,18 @@ def _translate_device_error(error: Exception) -> tuple[str, str]:
         )
     if isinstance(error, TSSError):
         return ("tss_hatasi", str(error))
+    if isinstance(error, (asyncio.TimeoutError, TimeoutError)):
+        return (
+            "zaman_asimi",
+            "iPhone zamanında yanıt vermedi. USB ile bağlıysanız kabloyu kontrol edin; Wi-Fi ile bağlıysanız "
+            "telefonun kilidini açın ve bilgisayarla aynı ağda olduğundan emin olun.",
+        )
     if isinstance(error, UserspaceTunnelUnavailableError):
         return (
             "tunnel_yok",
-            "Bu iPhone'daki iOS sürümünde USB üzerinden CoreDevice tüneli kullanılamıyor. "
-            "Apple iOS 17.0–17.3 sürümlerinde kablolu tünel desteği sunmaz (Wi-Fi Bonjour gerektirir); "
-            "USB yansıtma için cihazı iOS 17.4 veya üzeri bir sürüme güncellemeniz gerekir.",
+            "Bu iPhone'da no-root CoreDevice tüneli kurulamadı. iOS 17.0–17.3 cihazlar Wi-Fi tüneli (Bonjour) gerektirir: "
+            "telefon ile bilgisayarın aynı Wi-Fi ağında olduğundan emin olun. iOS 17.4+ cihazlar USB ile çalışır. "
+            "Daha yeni bir iOS sürümüne güncelleyebilir veya Wi-Fi yansıtmayı deneyebilirsiniz.",
         )
     return ("hata", f"İşlem başarısız oldu ({type(error).__name__}): {error}")
 
@@ -347,7 +1998,7 @@ try {
     if ($null -ne $ci) { $sac = [int]$ci.VerifiedAndReputablePolicyState }
 } catch {}
 
-$svcs = @(Get-Service -Name '*Apple*','*iTunes*' | ForEach-Object {
+$svcs = @(Get-Service -Name '*Apple*','*iTunes*','*Bonjour*' | ForEach-Object {
     [ordered]@{ Name = $_.Name; DisplayName = $_.DisplayName; Status = [string]$_.Status; StartType = [string]$_.StartType }
 })
 
@@ -404,7 +2055,7 @@ foreach ($d in $pnpAll) {
     try:
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -427,15 +2078,19 @@ foreach ($d in $pnpAll) {
 def _evaluate_diagnostic_findings(
     win_diag: dict[str, Any],
     raw_usbmux_devices: list[dict[str, str]],
+    bonjour_wifi_devices: Optional[list[dict[str, Any]]] = None,
+    bonjour_mobdev2_count: int = 0,
 ) -> tuple[list[dict[str, str]], str]:
     findings: list[dict[str, str]] = []
     usbmux_open = bool(win_diag.get("usbmuxPortOpen"))
     services = win_diag.get("services") or []
     usbaapl64 = bool(win_diag.get("usbaapl64Installed"))
     devs = win_diag.get("appleMobileDevices") or []
+    wifi_bonjour = bonjour_wifi_devices or []
 
     usb_mux = [d for d in raw_usbmux_devices if d.get("connectionType") == "USB"]
     net_mux = [d for d in raw_usbmux_devices if d.get("connectionType") != "USB"]
+    has_wifi = bool(net_mux or wifi_bonjour)
     wpd_devs = [
         d for d in devs
         if (d.get("PNPClass") or "").upper() == "WPD"
@@ -507,20 +2162,41 @@ def _evaluate_diagnostic_findings(
             ),
         })
 
-    if net_mux and not usb_mux:
+    if has_wifi and not usb_mux:
+        wifi_count = len({ _udid_key(str(w.get("udid") or "")) for w in wifi_bonjour if w.get("udid") } | { _udid_key(str(n.get("serial") or "")) for n in net_mux if n.get("serial") })
+        source_note = "usbmuxd" if net_mux else "doğrudan Bonjour mDNS"
         findings.append({
-            "severity": "info",
-            "code": "network_only",
-            "title": f"usbmuxd yalnızca Wi-Fi ağ cihazı görüyor ({len(net_mux)} adet), USB bağlantısı yok.",
-            "solution": "Kablolu USB yansıtma için veri destekli Lightning/USB-C kablo takın ve iPhone kilidini açın.",
+            "severity": "ok",
+            "code": "wifi_ready",
+            "title": f"Aynı ağda Wi-Fi üzerinden {max(1, wifi_count)} iPhone algılandı ({source_note}).",
+            "solution": (
+                "Listeden cihazı seçip 'Yansıtmayı Başlat' diyebilirsiniz; bağlantı Wi-Fi üzerinden kurulur. "
+                "Daha hızlı ve kararlı görüntü için USB kablosu takabilirsiniz (uygulama otomatik USB'ye geçer)."
+            ),
         })
 
-    if not devs and not usb_mux and usbmux_open:
+    if not has_wifi and not usb_mux and bonjour_mobdev2_count > 0:
+        findings.append({
+            "severity": "warn",
+            "code": "wifi_unpaired",
+            "title": f"Wi-Fi ağında {bonjour_mobdev2_count} Apple cihazı görülüyor ancak bu bilgisayarla eşleşme kaydı doğrulanamadı.",
+            "solution": (
+                "Telefonu en az bir kez USB kablosuyla bu bilgisayara bağlayıp kilidini açın ve 'Bu Bilgisayara Güven' deyin. "
+                "Eşleşme tamamlandıktan sonra kablo çıkarılsa bile Wi-Fi üzerinden çalışacaktır."
+            ),
+        })
+
+    if not devs and not usb_mux and not has_wifi and bonjour_mobdev2_count == 0 and usbmux_open:
         findings.append({
             "severity": "info",
-            "code": "no_apple_usb",
-            "title": "Windows şu anda USB üzerinde hiçbir Apple mobil aygıtı (VID_05AC) görmüyor.",
-            "solution": "USB kablosunu ve portu kontrol edin; iPhone ekran kilidini açıp kabloyu çıkarıp tekrar takın.",
+            "code": "no_device",
+            "title": "Ne USB'de ne de Wi-Fi ağında bağlı iPhone bulunamadı.",
+            "solution": (
+                "USB: Veri destekli kabloyu takıp iPhone kilidini açın ve 'Bu Bilgisayara Güven' deyin.\n"
+                "Wi-Fi: Telefonu en az bir kez USB ile bağlayın (uygulama Wi-Fi bağlantısını otomatik açar); "
+                "sonra telefon kilidi açıkken bilgisayarla aynı Wi-Fi ağında olun. Şirket/misafir ağları "
+                "cihazlar arası trafiği (mDNS/62078) engelliyorsa Wi-Fi bağlantısı çalışmaz."
+            ),
         })
 
     if usb_mux:
@@ -528,7 +2204,10 @@ def _evaluate_diagnostic_findings(
             "severity": "ok",
             "code": "usb_ready",
             "title": f"usbmuxd üzerinden {len(usb_mux)} USB iPhone algılandı ve hazır.",
-            "solution": "Yukarıdaki listeden cihazı seçip 'Yansıtmayı Başlat' butonuna basabilirsiniz.",
+            "solution": (
+                "Yukarıdaki listeden cihazı seçip 'Yansıtmayı Başlat' butonuna basabilirsiniz. "
+                "USB bağlıyken telefonda Wi-Fi bağlantısı otomatik açılır; kabloyu çıkarınca aynı ağda Wi-Fi ile devam edebilirsiniz."
+            ),
         })
 
     primary_hint = ""
@@ -542,7 +2221,7 @@ def _evaluate_diagnostic_findings(
 
 
 async def run_full_diagnostics(session_snapshot: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """Windows USB/sürücü durumu ve usbmuxd cihazlarını inceleyip Türkçe tanı sonucu döndürür."""
+    """Windows USB/sürücü durumu, usbmuxd ve Bonjour mDNS Wi-Fi cihazlarını inceleyip Türkçe tanı sonucu döndürür."""
     win_diag = await asyncio.to_thread(diagnose_windows_usb_sync)
     raw_usbmux_devices: list[dict[str, str]] = []
     usbmux_error: Optional[str] = None
@@ -557,12 +2236,27 @@ async def run_full_diagnostics(session_snapshot: Optional[dict[str, Any]] = None
         except Exception as err:
             usbmux_error = f"{type(err).__name__}: {err}"
 
-    findings, primary_hint = _evaluate_diagnostic_findings(win_diag, raw_usbmux_devices)
+    raw_mobdev2 = await _browse_mobdev2_safe(timeout=1.5)
+    bonjour_wifi_devices = await _discover_wifi_tcp_devices(
+        instances=raw_mobdev2,
+        auto_reveal=False,
+        allow_subnet_scan=True,
+        force_subnet_scan=True,
+    )
+
+    findings, primary_hint = _evaluate_diagnostic_findings(
+        win_diag,
+        raw_usbmux_devices,
+        bonjour_wifi_devices=bonjour_wifi_devices,
+        bonjour_mobdev2_count=len(raw_mobdev2),
+    )
     log.info(
-        "Bağlantı tanılandı: port27015=%s, win_devs=%d, usbmux_raw=%d, usbaapl64=%s, bulgu=%s",
+        "Bağlantı tanılandı: port27015=%s, win_devs=%d, usbmux_raw=%d, mobdev2=%d, wifi_tcp=%d, usbaapl64=%s, bulgu=%s",
         win_diag.get("usbmuxPortOpen"),
         len(win_diag.get("appleMobileDevices") or []),
         len(raw_usbmux_devices),
+        len(raw_mobdev2),
+        len(bonjour_wifi_devices),
         win_diag.get("usbaapl64Installed"),
         ",".join(f["code"] for f in findings),
     )
@@ -574,6 +2268,11 @@ async def run_full_diagnostics(session_snapshot: Optional[dict[str, Any]] = None
         "usbmuxPortOpen": bool(win_diag.get("usbmuxPortOpen")),
         "usbmuxError": usbmux_error,
         "rawUsbmuxDevices": raw_usbmux_devices,
+        "bonjourMobdev2Count": len(raw_mobdev2),
+        "bonjourWifiDevices": [
+            {"udid": w.get("udid"), "name": w.get("name"), "ip": w.get("ip")}
+            for w in bonjour_wifi_devices
+        ],
         "windows": win_diag,
         "findings": findings,
         "primaryHint": primary_hint,
@@ -656,6 +2355,15 @@ def build_diagnostics_report_txt(diag: dict[str, Any]) -> tuple[str, str, bytes]
     else:
         lines.append("(usbmuxd sıfır cihaz döndürdü)")
 
+    lines.append("")
+    lines.append(f"--- Wi-Fi (Bonjour mDNS) Cihazları (ham={diag.get('bonjourMobdev2Count', 0)}) ---")
+    wifi_devs = diag.get("bonjourWifiDevices") or []
+    if wifi_devs:
+        for w in wifi_devs:
+            lines.append(f"- {w.get('name')} | {w.get('udid')} | {w.get('ip')}")
+    else:
+        lines.append("(Bonjour üzerinden eşleşmiş Wi-Fi cihazı doğrulanamadı)")
+
     app_tail = _read_log_tail_lines(_get_pc_app_log_path(), max_lines=250)
     lines.append("")
     lines.append(f"--- app.log Son {len(app_tail)} Satır ---")
@@ -687,51 +2395,56 @@ async def _get_cached_zero_device_hint() -> str:
 
 
 async def list_usb_devices(auto_reveal: bool = True) -> dict[str, Any]:
-    """USB üzerinden bağlı Apple cihazlarını iTunes usbmuxd aracılığıyla listeler."""
+    """USB (usbmuxd) ve aynı Wi-Fi ağındaki (usbmuxd/Bonjour mDNS) eşleşmiş Apple cihazlarını listeler."""
     usbmux_ready = await asyncio.to_thread(check_usbmux_port)
-    if not usbmux_ready:
-        hint = await _get_cached_zero_device_hint()
-        return {
-            "usbmuxReady": False,
-            "devices": [],
-            "error": "iTunes usbmuxd portu (27015) erişilemiyor.",
-            "diagnosticHint": hint,
-        }
+    raw_devices: list[Any] = []
+    usbmux_error_code: Optional[str] = None
+    usbmux_error_msg: Optional[str] = None
+
+    if usbmux_ready:
+        try:
+            raw_devices = await asyncio.wait_for(list_devices(), timeout=4.0)
+        except Exception as error:
+            usbmux_error_code, usbmux_error_msg = _translate_device_error(error)
+            if usbmux_error_code == "usbmux_yok":
+                usbmux_ready = False
 
     devices_info: list[dict[str, Any]] = []
-    try:
-        raw_devices = await asyncio.wait_for(list_devices(), timeout=4.0)
-    except Exception as error:
-        code, message = _translate_device_error(error)
-        hint = await _get_cached_zero_device_hint()
-        return {"usbmuxReady": code != "usbmux_yok", "devices": [], "error": message, "diagnosticHint": hint}
+    seen_entries: dict[str, dict[str, Any]] = {}
 
-    seen_serials: set[str] = set()
-    for dev in raw_devices:
-        if getattr(dev, "connection_type", "") != "USB":
-            continue
-        serial = str(getattr(dev, "serial", "") or "")
-        if not serial or serial.lower() in seen_serials:
-            continue
-        seen_serials.add(serial.lower())
+    for serial, conn_types in _group_mux_devices(raw_devices):
+        # Aynı iPhone hem USB hem Wi-Fi'da görünüyorsa USB tercih edilir (daha hızlı/kararlı).
+        conn_type = "USB" if "USB" in conn_types else "Network"
+        is_wifi = conn_type == "Network"
 
         entry: dict[str, Any] = {
             "udid": serial,
             "name": f"iPhone ({serial[:8]}...)",
+            "connectionType": "wifi" if is_wifi else "usb",
+            "usbAvailable": "USB" in conn_types,
+            "wifiAvailable": "Network" in conn_types,
+            "wifiSyncEnabled": None,
             "productType": "",
             "productVersion": "",
             "developerMode": None,
             "developerModeRevealed": False,
             "status": "hazir",
-            "statusMessage": "Bağlı",
+            "statusMessage": "Wi-Fi üzerinden bağlı" if is_wifi else "USB ile bağlı",
         }
         lockdown = None
         try:
             lockdown = await asyncio.wait_for(
-                create_using_usbmux(serial=serial, connection_type="USB", autopair=False),
-                timeout=4.0,
+                create_using_usbmux(serial=serial, connection_type=conn_type, autopair=False),
+                timeout=6.0 if is_wifi else 4.0,
             )
             vals = getattr(lockdown, "all_values", {}) or {}
+            if is_wifi:
+                entry["wifiSyncEnabled"] = True
+            else:
+                # USB'deyken Wi-Fi bağlantısını açık tut ki kablo çıkınca aynı ağda çalışmaya devam etsin.
+                entry["wifiSyncEnabled"] = await _ensure_wifi_connections_enabled(
+                    lockdown, _udid_key(str(vals.get("UniqueDeviceID") or serial))
+                )
             entry["udid"] = str(vals.get("UniqueDeviceID") or serial)
             entry["name"] = str(vals.get("DeviceName") or entry["name"])
             entry["productType"] = str(vals.get("ProductType") or "")
@@ -742,7 +2455,7 @@ async def list_usb_devices(auto_reveal: bool = True) -> dict[str, Any]:
                 with contextlib.suppress(Exception):
                     dev_mode = await asyncio.wait_for(lockdown.get_developer_mode_status(), timeout=3.0)
             entry["developerMode"] = bool(dev_mode) if dev_mode is not None else None
-            udid_key = entry["udid"].lower()
+            udid_key = _udid_key(entry["udid"])
             if entry["developerMode"] is False:
                 if auto_reveal and udid_key not in _auto_revealed_udids:
                     try:
@@ -759,27 +2472,123 @@ async def list_usb_devices(auto_reveal: bool = True) -> dict[str, Any]:
             elif entry["developerMode"] is True:
                 entry["developerModeRevealed"] = False
                 entry["status"] = "hazir"
-                entry["statusMessage"] = "Yansıtmaya hazır"
+                entry["statusMessage"] = "Yansıtmaya hazır (Wi-Fi)" if is_wifi else "Yansıtmaya hazır (USB)"
             else:
                 entry["developerModeRevealed"] = False
                 entry["status"] = "hazir"
                 entry["statusMessage"] = "Bağlı (Geliştirici Modu durumu okunamadı)"
         except Exception as error:
             code, message = _translate_device_error(error)
+            if is_wifi and code in ("guven_gerekli", "hata"):
+                code = "wifi_eslesme_gerekli"
+                message = (
+                    "Bu iPhone Wi-Fi'da görünüyor ama bu bilgisayarla eşleşmemiş. Telefonu bir kez USB kablosuyla "
+                    "bağlayıp 'Bu Bilgisayara Güven' deyin; sonrasında aynı Wi-Fi ağında kablosuz çalışır."
+                )
             entry["status"] = code
             entry["statusMessage"] = message
         finally:
             await _close_lockdown(lockdown)
 
         devices_info.append(entry)
+        seen_entries[_udid_key(entry["udid"])] = entry
 
-    diagnostic_hint = ""
+    # Windows'ta Bonjour Service yoksa veya ağ 'Public' profildeyse usbmuxd Wi-Fi cihazını gizleyebilir;
+    # saf Python mDNS (browse_mobdev2) ile doğrudan Wi-Fi üzerinden eşleşmiş cihazları tara.
+    wifi_tcp_found = await _discover_wifi_tcp_devices(
+        skip_udid_keys=set(seen_entries.keys()),
+        browse_timeout=1.5,
+        auto_reveal=auto_reveal,
+    )
+    for witem in wifi_tcp_found:
+        wkey = _udid_key(witem["udid"])
+        existing = seen_entries.get(wkey)
+        if existing is not None:
+            existing["wifiAvailable"] = True
+            existing["wifiSyncEnabled"] = True
+            continue
+        if witem.get("skippedProbe"):
+            continue
+
+        dev_mode = witem.get("developerMode")
+        revealed = bool(witem.get("developerModeRevealed"))
+        if dev_mode is False:
+            status = "gelistirici_modu_kapali"
+            status_msg = (
+                "Geliştirici Modu menüsü telefonda açıldı — Ayarlar'ı kapatıp yeniden açın"
+                if revealed
+                else "Geliştirici Modu kapalı"
+            )
+        elif dev_mode is True:
+            status = "hazir"
+            status_msg = "Yansıtmaya hazır (Wi-Fi)"
+        else:
+            status = "hazir"
+            status_msg = "Wi-Fi üzerinden bağlı (Geliştirici Modu durumu okunamadı)"
+
+        w_entry: dict[str, Any] = {
+            "udid": witem["udid"],
+            "name": witem["name"],
+            "connectionType": "wifi",
+            "usbAvailable": False,
+            "wifiAvailable": True,
+            "wifiSyncEnabled": True,
+            "productType": witem.get("productType") or "",
+            "productVersion": witem.get("productVersion") or "",
+            "developerMode": dev_mode,
+            "developerModeRevealed": revealed,
+            "status": status,
+            "statusMessage": status_msg,
+        }
+        devices_info.append(w_entry)
+        seen_entries[wkey] = w_entry
+
+    # RemotePairing (~/.pymobiledevice3/remote_*) ile eşleşmiş cihazları da tara (iTunes/USB sürücüsü gerektirmez)
+    rp_found = await _discover_remote_pairing_devices(skip_udid_keys=set(seen_entries.keys()), timeout=1.5)
+    for ritem in rp_found:
+        rkey = _udid_key(ritem["udid"])
+        existing = seen_entries.get(rkey)
+        if existing is not None:
+            existing["wifiAvailable"] = True
+            existing["remotePairingAvailable"] = True
+            continue
+        rp_entry: dict[str, Any] = {
+            "udid": ritem["udid"],
+            "name": ritem["name"],
+            "connectionType": "wifi",
+            "usbAvailable": False,
+            "wifiAvailable": True,
+            "wifiSyncEnabled": True,
+            "remotePairing": True,
+            "remotePairingAvailable": True,
+            "productType": ritem.get("productType") or "",
+            "productVersion": "",
+            "developerMode": True,
+            "developerModeRevealed": False,
+            "status": "hazir",
+            "statusMessage": "Yansıtmaya hazır (Wi-Fi RemotePairing)",
+        }
+        devices_info.append(rp_entry)
+        seen_entries[rkey] = rp_entry
+
     if not devices_info:
+        if not usbmux_ready:
+            hint = await _get_cached_zero_device_hint()
+            return {
+                "usbmuxReady": False,
+                "devices": [],
+                "error": "iTunes usbmuxd portu (27015) erişilemiyor.",
+                "diagnosticHint": hint,
+            }
+        if usbmux_error_msg:
+            hint = await _get_cached_zero_device_hint()
+            return {"usbmuxReady": True, "devices": [], "error": usbmux_error_msg, "diagnosticHint": hint}
         raw_summary = [(str(getattr(d, "serial", ""))[:8], str(getattr(d, "connection_type", ""))) for d in raw_devices]
-        log.info("USB cihaz bulunamadı (ham usbmuxd=%s)", raw_summary)
+        log.info("USB/Wi-Fi cihaz bulunamadı (ham usbmuxd=%s)", raw_summary)
         diagnostic_hint = await _get_cached_zero_device_hint()
+        return {"usbmuxReady": True, "devices": [], "error": None, "diagnosticHint": diagnostic_hint}
 
-    return {"usbmuxReady": True, "devices": devices_info, "error": None, "diagnosticHint": diagnostic_hint}
+    return {"usbmuxReady": usbmux_ready, "devices": devices_info, "error": None, "diagnosticHint": ""}
 
 
 async def reveal_developer_mode(udid: str) -> dict[str, Any]:
@@ -787,12 +2596,10 @@ async def reveal_developer_mode(udid: str) -> dict[str, Any]:
     if not udid or not udid.strip():
         return {"ok": False, "code": "cihaz_secilmedi", "message": "Önce bir iPhone seçin."}
 
-    lockdown = None
+    conn: Optional[_DeviceConnection] = None
     try:
-        lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-            timeout=8.0,
-        )
+        conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+        lockdown = conn.lockdown
         # Önce cihaz zaten Developer Mode açık mı kontrol et
         already_enabled: Optional[bool] = None
         if hasattr(lockdown, "get_developer_mode_status"):
@@ -812,9 +2619,9 @@ async def reveal_developer_mode(udid: str) -> dict[str, Any]:
                 "code": "amfi_reddedildi",
                 "message": "iPhone Geliştirici Modu gösterme isteğini onaylamadı.",
             }
-        resolved_udid = str((getattr(lockdown, "all_values", {}) or {}).get("UniqueDeviceID") or udid).strip().lower()
-        _auto_revealed_udids.add(resolved_udid)
-        _auto_revealed_udids.add(udid.strip().lower())
+        resolved_udid = str((getattr(lockdown, "all_values", {}) or {}).get("UniqueDeviceID") or udid)
+        _auto_revealed_udids.add(_udid_key(resolved_udid))
+        _auto_revealed_udids.add(_udid_key(udid))
         return {
             "ok": True,
             "alreadyEnabled": False,
@@ -828,7 +2635,7 @@ async def reveal_developer_mode(udid: str) -> dict[str, Any]:
         code, message = _translate_device_error(error)
         return {"ok": False, "code": code, "message": message}
     finally:
-        await _close_lockdown(lockdown)
+        await _close_device_connection(conn)
 
 
 async def ensure_ddi_mounted(
@@ -889,6 +2696,108 @@ async def ensure_ddi_mounted(
         return
 
 
+def _encode_screenshot_sync(raw_png: bytes, target_height: int) -> tuple[bytes, int, int, str]:
+    """PNG ekran görüntüsünü istenen yüksekliğe küçültüp hızlı JPEG olarak kodlar (fallback modu)."""
+    orig_w, orig_h = parse_png_dimensions(raw_png)
+    if target_height <= 0 or _PilImage is None:
+        return raw_png, orig_w, orig_h, "png"
+    try:
+        with _PilImage.open(io.BytesIO(raw_png)) as im:
+            w, h = im.size
+            orig_w, orig_h = int(w), int(h)
+            if h > target_height > 0:
+                new_h = int(target_height)
+                new_w = max(1, int(round(w * (new_h / float(h)))))
+                im = im.resize((new_w, new_h), _PilImage.Resampling.BILINEAR)
+            if im.mode != "RGB":
+                im = im.convert("RGB")
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=80)
+            return buf.getvalue(), orig_w, orig_h, "jpeg"
+    except Exception:
+        return raw_png, orig_w, orig_h, "png"
+
+
+def _remove_epb(data: bytes) -> bytes:
+    """HEVC RBSP içindeki emulation prevention baytlarını (0x000003) temizler."""
+    out = bytearray()
+    i = 0
+    n = len(data)
+    while i < n:
+        if i + 2 < n and data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 3:
+            out.extend((0, 0))
+            i += 3
+        else:
+            out.append(data[i])
+            i += 1
+    return bytes(out)
+
+
+class _BitReader:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.bit = 0
+
+    def read(self, n: int) -> int:
+        val = 0
+        for _ in range(n):
+            byte = self.data[self.bit >> 3]
+            bit = (byte >> (7 - (self.bit & 7))) & 1
+            val = (val << 1) | bit
+            self.bit += 1
+        return val
+
+    def skip(self, n: int) -> None:
+        self.bit += n
+
+    def ue(self) -> int:
+        zeros = 0
+        while self.read(1) == 0:
+            zeros += 1
+        if zeros == 0:
+            return 0
+        return (1 << zeros) - 1 + self.read(zeros)
+
+
+def _parse_hevc_sps_dimensions(sps_nal: bytes) -> tuple[int, int]:
+    """HEVC SPS NAL biriminden aktif görüntü boyutunu (genişlik, yükseklik) ayrıştırır."""
+    try:
+        if len(sps_nal) <= 2:
+            return 0, 0
+        rbsp = _remove_epb(sps_nal[2:])
+        br = _BitReader(rbsp)
+        br.skip(4)  # sps_video_parameter_set_id
+        max_sub_layers_minus1 = br.read(3)
+        br.skip(1)  # sps_temporal_id_nesting_flag
+        # profile_tier_level(1, max_sub_layers_minus1)
+        br.skip(2 + 1 + 5 + 32 + 48 + 8)
+        sub_profile = [br.read(1) for _ in range(max_sub_layers_minus1)]
+        sub_level = [br.read(1) for _ in range(max_sub_layers_minus1)]
+        if max_sub_layers_minus1 > 0:
+            for _ in range(8 - max_sub_layers_minus1):
+                br.skip(2)
+        for i in range(max_sub_layers_minus1):
+            if sub_profile[i]:
+                br.skip(88)
+            if sub_level[i]:
+                br.skip(8)
+        br.ue()  # sps_seq_parameter_set_id
+        chroma_format_idc = br.ue()
+        if chroma_format_idc == 3:
+            br.skip(1)  # separate_colour_plane_flag
+        width = br.ue()
+        height = br.ue()
+        if br.read(1):  # conformance_window_flag
+            left, right, top, bottom = br.ue(), br.ue(), br.ue(), br.ue()
+            sub_w = 2 if chroma_format_idc in (1, 2) else 1
+            sub_h = 2 if chroma_format_idc == 1 else 1
+            width -= sub_w * (left + right)
+            height -= sub_h * (top + bottom)
+        return max(0, int(width)), max(0, int(height))
+    except Exception:
+        return 0, 0
+
+
 @dataclass
 class MirrorStats:
     state: str = "idle"
@@ -903,21 +2812,26 @@ class MirrorStats:
     touchAvailable: bool = False
     touchMessage: str = "Henüz bağlanmadı"
     clipboardAvailable: bool = False
+    connectionType: str = ""
+    streamMode: str = "image"
+    videoCodec: Optional[dict[str, Any]] = None
     maxFps: int = 0
     statusText: str = "Bekleniyor"
     error: Optional[str] = None
 
 
 class MirrorSession:
-    """Tek bir aktif iPhone USB yansıtma ve kontrol oturumunu yönetir."""
+    """Tek bir aktif iPhone USB / Wi-Fi yansıtma ve kontrol oturumunu yönetir."""
 
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
         self._stop_event = asyncio.Event()
         self._task: Optional[asyncio.Task] = None
         self._max_fps: int = 0
+        self._target_height: int = 720
         self._stats = MirrorStats(maxFps=self._max_fps)
         self._frame_listeners: set[Callable[[bytes], None]] = set()
+        self._frame_listener_modes: dict[Callable[[bytes], None], str] = {}
         self._status_listeners: set[Callable[[dict[str, Any]], Awaitable[None]]] = set()
         self._hid: Optional[_GuardedUniversalHIDService] = None
         self._rsd: Any = None
@@ -925,12 +2839,32 @@ class MirrorSession:
         self._touch_service_id: int = DIGITIZER_SURFACE_MAIN_TOUCHSCREEN
         self._touch_lock = asyncio.Lock()
         self._last_frame_bytes: Optional[bytes] = None
+        self._via: str = "USB"
+        self._hevc_ready: bool = False
+        self._hevc_config: Optional[dict[str, Any]] = None
+        self._hevc_last_au_at: float = 0.0
+        self._rtcp_transport: Any = None
+        self._rtcp_dest: Optional[tuple[str, int]] = None
+        self._local_ssrc: int = 0
+        self._remote_ssrc: int = 0
+        self._rtp_highest_seq: int = 0
+        self._rtp_packets_received: int = 0
+        self._last_pli_at: float = 0.0
+        self._rtp_last_ts: int = 0
+        self._rtp_cur_frame_pkts: int = 0
+        self._rtp_last_frame_pkts: int = 0
 
     def set_max_fps(self, fps: int) -> int:
-        clamped = max(0, min(30, int(fps)))
+        clamped = max(0, min(60, int(fps)))
         self._max_fps = clamped
         self._stats.maxFps = clamped
         return clamped
+
+    def set_target_height(self, height: int) -> int:
+        allowed = (0, 540, 720, 1080)
+        val = int(height)
+        self._target_height = val if val in allowed else 720
+        return self._target_height
 
     def snapshot(self) -> dict[str, Any]:
         return asdict(self._stats)
@@ -944,6 +2878,7 @@ class MirrorSession:
         on_status: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> None:
         self._frame_listeners.add(on_frame)
+        self._frame_listener_modes[on_frame] = "image"
         self._status_listeners.add(on_status)
 
     def remove_listeners(
@@ -952,7 +2887,142 @@ class MirrorSession:
         on_status: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> None:
         self._frame_listeners.discard(on_frame)
+        self._frame_listener_modes.pop(on_frame, None)
         self._status_listeners.discard(on_status)
+
+    def set_listener_video_mode(self, on_frame: Callable[[bytes], None], mode: str) -> None:
+        clean = "hevc" if mode == "hevc" else "image"
+        if on_frame in self._frame_listeners:
+            self._frame_listener_modes[on_frame] = clean
+        if clean == "hevc":
+            # Eski (bayat) bir keyframe'i güncel delta karelerin önüne koymak yeşil makro blok
+            # bozulmasına yol açar; hemen taze IDR isteği gönderip temiz referansı bekliyoruz.
+            self.request_hevc_keyframe(force=True)
+
+    def _any_image_listener(self) -> bool:
+        if not self._frame_listeners:
+            return True
+        return any(self._frame_listener_modes.get(fn, "image") != "hevc" for fn in self._frame_listeners)
+
+    def _any_hevc_listener(self) -> bool:
+        return any(self._frame_listener_modes.get(fn, "image") == "hevc" for fn in self._frame_listeners)
+
+    def request_hevc_keyframe(self, force: bool = False) -> None:
+        # Not: art arda gönderilen PLI'ler cihaz kodlayıcısını kilitleyip akışı
+        # tamamen durdurabiliyor. Bu yüzden "force" istekleri bile sert bir alt
+        # sınıra tabidir; yoksa istemci hata döngüsü PLI fırtınasına dönüşür.
+        now = time.monotonic()
+        min_interval = 0.2 if force else 0.7
+        if (now - self._last_pli_at) < min_interval:
+            return
+        transport = self._rtcp_transport
+        dest = self._rtcp_dest
+        if transport is None or dest is None or not self._local_ssrc or not self._remote_ssrc:
+            return
+        self._last_pli_at = now
+        pli = self._build_rtcp_pli()
+        with contextlib.suppress(Exception):
+            asyncio.create_task(transport.sendto(pli, *dest))
+
+    def _build_rtcp_sdes(self, ssrc: int) -> bytes:
+        return struct.pack(
+            "!BBHI BBBB",
+            0x81,
+            0xCA,
+            2,
+            ssrc & 0xFFFFFFFF,
+            0x01,
+            0x00,
+            0x00,
+            0x00,
+        )
+
+    def _build_rtcp_rr(self) -> bytes:
+        rr = struct.pack(
+            "!BBHII BBBB IIII",
+            0x81,
+            0xC9,
+            7,
+            self._local_ssrc & 0xFFFFFFFF,
+            self._remote_ssrc & 0xFFFFFFFF,
+            0,
+            0,
+            0,
+            0,
+            self._rtp_highest_seq & 0xFFFFFFFF,
+            0,
+            0,
+            0,
+        )
+        return rr + self._build_rtcp_sdes(self._local_ssrc)
+
+    def _build_rtcp_pli(self) -> bytes:
+        return struct.pack(
+            "!BBHII",
+            0x81,
+            0xCE,
+            2,
+            self._local_ssrc & 0xFFFFFFFF,
+            self._remote_ssrc & 0xFFFFFFFF,
+        )
+
+    def _build_rctl_packet(self) -> bytes:
+        ts = self._rtp_last_ts & 0xFFFFFFFF
+        w2 = ((ts >> 8) & 0xFFFF) << 16
+        w3 = self._rtp_last_frame_pkts & 0xFFFFFFFF
+        arrival_ms = (ts // 24) & 0xFFFF
+        w4 = (arrival_ms << 16) | 0
+        w5 = ((self._rtp_packets_received & 0xFFFF) << 16) | 0xEA61
+        return struct.pack(
+            "!BBHI4sI IIII",
+            0x80,
+            0xCC,
+            7,
+            self._local_ssrc & 0xFFFFFFFF,
+            b"RCTL",
+            0x85000004,
+            w2,
+            w3,
+            w4,
+            w5,
+        )
+
+    def _build_rctl_companion_packet(self) -> bytes:
+        return struct.pack(
+            "!BBHI I I",
+            0x80,
+            0xCC,
+            3,
+            self._local_ssrc & 0xFFFFFFFF,
+            5,
+            self._rtp_last_ts & 0xFFFFFFFF,
+        )
+
+    async def _rctl_feedback_loop(self, transport: Any) -> None:
+        while not self._stop_event.is_set():
+            try:
+                await asyncio.sleep(0.05)
+            except asyncio.CancelledError:
+                return
+            if self._rtcp_dest is None or self._rtp_packets_received == 0 or not self._local_ssrc:
+                continue
+            try:
+                await transport.sendto(self._build_rctl_packet(), *self._rtcp_dest)
+            except Exception:
+                return
+
+    async def _rtcp_keepalive_loop(self, transport: Any) -> None:
+        while not self._stop_event.is_set():
+            try:
+                await asyncio.sleep(1.0)
+            except asyncio.CancelledError:
+                return
+            if self._rtcp_dest is None or self._rtp_packets_received == 0:
+                continue
+            try:
+                await transport.sendto(self._build_rtcp_rr(), *self._rtcp_dest)
+            except Exception:
+                return
 
     async def _broadcast_status(self) -> None:
         payload = self.snapshot()
@@ -960,11 +3030,32 @@ class MirrorSession:
             with contextlib.suppress(Exception):
                 await listener(payload)
 
-    def _broadcast_frame(self, png_bytes: bytes) -> None:
-        self._last_frame_bytes = png_bytes
+    def _broadcast_frame(self, frame_bytes: bytes, kind: str = "image") -> None:
+        if kind == "image":
+            self._last_frame_bytes = frame_bytes
         for listener in list(self._frame_listeners):
+            target_mode = self._frame_listener_modes.get(listener, "image")
+            if target_mode == kind:
+                with contextlib.suppress(Exception):
+                    listener(frame_bytes)
+
+    def _hevc_stream_alive(self, max_age: float = 4.5) -> bool:
+        """HEVC akışı son ``max_age`` saniye içinde kare ürettiyse True döner."""
+        if not self._hevc_ready or self._hevc_last_au_at <= 0.0:
+            return False
+        return (time.monotonic() - self._hevc_last_au_at) <= max_age
+
+    def hevc_stream_alive(self) -> bool:
+        """Sunucunun anahtar kare isteklerini boşa PLI'ye çevirmemesi için canlılık bilgisi."""
+        return self._hevc_stream_alive()
+
+    def _broadcast_fallback_frame(self, frame_bytes: bytes) -> None:
+        """HEVC tıkandığında HEVC istemcilerine düşük hızlı PNG/JPEG yedek kare gönderir."""
+        for listener in list(self._frame_listeners):
+            if self._frame_listener_modes.get(listener, "image") != "hevc":
+                continue
             with contextlib.suppress(Exception):
-                listener(png_bytes)
+                listener(frame_bytes)
 
     async def _set_status(self, **kwargs: Any) -> None:
         for k, v in kwargs.items():
@@ -984,7 +3075,7 @@ class MirrorSession:
                 state="starting",
                 udid=udid,
                 maxFps=self._max_fps,
-                statusText="iPhone'a iTunes USB (usbmuxd) üzerinden bağlanılıyor...",
+                statusText="iPhone'a bağlanılıyor (USB veya Wi-Fi üzerinden)...",
                 touchMessage="Kontrol kanalı hazırlanıyor...",
             )
             await self._broadcast_status()
@@ -1007,10 +3098,16 @@ class MirrorSession:
         self._hid = None
         self._rsd = None
         self._last_frame_bytes = None
+        self._hevc_ready = False
+        self._hevc_config = None
+        self._hevc_last_au_at = 0.0
+        self._rtcp_transport = None
+        self._rtcp_dest = None
         if self._stats.state != "error":
             self._stats.state = "idle"
             self._stats.statusText = "Yansıtma durduruldu"
         self._stats.fps = 0.0
+        self._stats.videoCodec = None
         await self._broadcast_status()
 
     async def send_touch(self, action: str, nx: float, ny: float) -> bool:
@@ -1028,17 +3125,17 @@ class MirrorSession:
                 await asyncio.wait_for(hid.send_report(self._touch_service_id, report), timeout=2.0)
             return True
         except Exception as err:
-            log.warning("USB dokunma gönderilemedi: %s", err)
+            log.warning("%s dokunma gönderilemedi: %s", self._via, err)
             await self._set_status(
                 touchAvailable=False,
-                touchMessage="USB dokunma oturumu kapandı; ekran yansıtma devam ediyor.",
+                touchMessage=f"{self._via} dokunma oturumu kapandı; ekran yansıtma devam ediyor.",
             )
             return False
 
     async def paste_text(self, text: str) -> dict[str, Any]:
         rsd = self._rsd
         if rsd is None or not self._stats.clipboardAvailable or self._stats.state != "running":
-            return {"ok": False, "message": "USB pano erişimi bu oturumda etkin değil."}
+            return {"ok": False, "message": f"{self._via} pano erişimi bu oturumda etkin değil."}
         try:
             async with self._clipboard_lock:
                 async with PasteboardService(rsd) as pb:
@@ -1073,21 +3170,19 @@ class MirrorSession:
         except Exception as err:
             log.info("PasteboardService açılamadı (isteğe bağlı): %s", err)
 
-        # HID dokunma (DisplayService medya yetkilendirmesi gerektirir; iOS < 27'de 9021 verebilir)
+        # HID dokunma + HEVC 60 FPS video akışı (DisplayService medya yetkilendirmesi gerektirir; iOS < 27'de 9021 verebilir)
         display = None
         stream_session_id = None
         try:
-            from pymobiledevice3.remote.core_device.screen_stream import open_media_receiver
-
             display = DisplayService(rsd)
             await asyncio.wait_for(display.__aenter__(), timeout=5.0)
             owned_resources.append(("service", display))
 
-            transport, receiver_ip = open_media_receiver(display, (1024 * 1024,))
+            transport, receiver_ip = open_media_receiver(display, (4 * 1024 * 1024, 2 * 1024 * 1024))
             owned_resources.append(("socket", transport))
             stream_session_id = uuid.uuid4()
             sender_ip = rsd.service.address[0]
-            await asyncio.wait_for(
+            answer = await asyncio.wait_for(
                 display.start_video_stream(
                     receiver_ip=receiver_ip,
                     receiver_port=transport.port,
@@ -1102,14 +3197,356 @@ class MirrorSession:
             )
             owned_resources.append(("display_stop", (display, stream_session_id)))
 
-            async def _drain_auth_rtp() -> None:
-                while not self._stop_event.is_set():
-                    with contextlib.suppress(Exception):
-                        data = await asyncio.wait_for(transport.recv(), timeout=1.0)
-                        if not data:
-                            break
+            stream_cfg = (answer or {}).get("connection", {}).get("streamConfig", {}) if isinstance(answer, dict) else {}
+            cfg_w = int(stream_cfg.get("CustomWidth", 0) or 0)
+            cfg_h = int(stream_cfg.get("CustomHeight", 0) or 0)
+            source_port = int(stream_cfg.get("SourcePort", 0) or 0)
+            self._local_ssrc = int(stream_cfg.get("RemoteSSRC", 0) or 0)
+            self._remote_ssrc = int(stream_cfg.get("LocalSSRC", 0) or 0)
+            self._rtp_highest_seq = 0
+            self._rtp_packets_received = 0
+            self._rtp_last_ts = 0
+            self._rtp_cur_frame_pkts = 0
+            self._rtp_last_frame_pkts = 0
+            self._rtcp_transport = transport
+            self._rtcp_dest = (sender_ip, source_port) if source_port else None
+            if self._rtcp_dest is not None and self._local_ssrc and self._remote_ssrc:
+                rtcp_task = asyncio.create_task(self._rtcp_keepalive_loop(transport))
+                owned_resources.append(("task", rtcp_task))
+                # RCTL is intentionally disabled over userspace tunnels: timing jitter
+                # triggers iOS AVConference resolution-collapse (29 FPS, top-left shrink
+                # with gray padding), so we do not start _rctl_feedback_loop here.
 
-            drain_task = asyncio.create_task(_drain_auth_rtp())
+            async def _hevc_rtp_loop() -> None:
+                fu_buffer = bytearray()
+                current_au: list[bytes] = []
+                au_is_key = False
+                au_is_cra = False
+                au_has_vcl = False
+                au_has_rasl = False
+                au_first_slice_ok = False
+                nals: list[bytes] = []
+                last_seq: Optional[int] = None
+                cur_au_ts: Optional[int] = None
+                au_corrupt = False
+                wait_for_idr = True
+                reset_next_key = False
+                skip_rasl_after_cra = False
+                last_param_key: Optional[tuple[bytes, bytes, bytes]] = None
+                vps: Optional[bytes] = None
+                sps: Optional[bytes] = None
+                pps: Optional[bytes] = None
+                hevc_win_start = time.monotonic()
+                hevc_win_count = 0
+                hevc_total = 0
+                hevc_last_au_t = hevc_win_start
+                hevc_last_status_t = hevc_win_start
+                last_stall_pli_t = 0.0
+                motion_bytes_win: list[tuple[float, int]] = []
+                motion_was_active = False
+                quiet_since_t: Optional[float] = None
+                settle_sent_for_pause = False
+                stats_pkts = 0
+                stats_gaps = 0
+                stats_dropped_aus = 0
+                stats_last_log_t = hevc_win_start
+
+                while not self._stop_event.is_set():
+                    try:
+                        data = await asyncio.wait_for(transport.recv(), timeout=0.5)
+                    except asyncio.TimeoutError:
+                        now_t = time.monotonic()
+                        if wait_for_idr:
+                            # IDR beklerken kaybolan PLI'ler akışı kilitlemesin:
+                            # ilk 10 sn sık, sonrasında seyrek (5 sn) hatırlatırız.
+                            silent_for = now_t - hevc_last_au_t
+                            interval = 1.0 if silent_for < 10.0 else 5.0
+                            if now_t - last_stall_pli_t >= interval:
+                                last_stall_pli_t = now_t
+                                self.request_hevc_keyframe()
+                        elif motion_was_active and not settle_sent_for_pause:
+                            # Hareket sonrası ekran durulduğunda otomatik temizleyici IDR iste.
+                            settle_sent_for_pause = True
+                            motion_was_active = False
+                            self.request_hevc_keyframe()
+                        continue
+                    except Exception:
+                        break
+                    if not data or len(data) < 12:
+                        continue
+                    pt = data[1] & 0x7F
+                    if 64 <= pt <= 95:
+                        continue
+                    marker = (data[1] >> 7) & 1
+                    cc = data[0] & 0x0F
+                    header_len = 12 + cc * 4
+                    if data[0] & 0x10:
+                        if header_len + 4 > len(data):
+                            continue
+                        ext_len = int.from_bytes(data[header_len + 2 : header_len + 4], "big")
+                        header_len += 4 + ext_len * 4
+                    if header_len >= len(data):
+                        continue
+                    payload = data[header_len:]
+
+                    seq = int.from_bytes(data[2:4], "big")
+                    rtp_ts = int.from_bytes(data[4:8], "big")
+                    stats_pkts += 1
+                    self._rtp_packets_received += 1
+                    self._rtp_last_ts = rtp_ts
+                    self._rtp_cur_frame_pkts += 1
+                    cur_ext = self._rtp_highest_seq
+                    cycles = (cur_ext >> 16) & 0xFFFF
+                    last_seq16 = cur_ext & 0xFFFF
+                    if seq < last_seq16 and (last_seq16 - seq) > 0x8000:
+                        cycles = (cycles + 1) & 0xFFFF
+                    new_ext = (cycles << 16) | seq
+                    if cur_ext == 0 or ((new_ext - cur_ext) & 0xFFFFFFFF) < 0x80000000:
+                        self._rtp_highest_seq = new_ext
+
+                    # Yeni RTP timestamp'e geçildiyse ve önceki AU'nun marker'ı hiç
+                    # gelmediyse eski yarım AU'yu çöpe atıp temiz yeni AU başlat.
+                    if cur_au_ts is not None and rtp_ts != cur_au_ts and (current_au or fu_buffer or au_corrupt):
+                        fu_buffer.clear()
+                        current_au.clear()
+                        au_is_key = False
+                        au_is_cra = False
+                        au_has_vcl = False
+                        au_has_rasl = False
+                        au_first_slice_ok = False
+                        au_corrupt = False
+                        wait_for_idr = True
+                        reset_next_key = True
+                        self.request_hevc_keyframe()
+
+                    if last_seq is None:
+                        last_seq = seq
+                    else:
+                        delta = (seq - last_seq) & 0xFFFF
+                        if delta != 1:
+                            # Herhangi bir RTP sıra atlaması/düzensizliğinde bu AU'yu
+                            # koşulsuz bozuk say: kaybın önceki karenin sonu mu yoksa
+                            # yeni karenin ilk dilimi mi olduğunu bilemeyiz.
+                            stats_gaps += 1
+                            au_corrupt = True
+                            wait_for_idr = True
+                            reset_next_key = True
+                            fu_buffer.clear()
+                            current_au.clear()
+                            au_is_key = False
+                            au_is_cra = False
+                            au_has_vcl = False
+                            au_has_rasl = False
+                            au_first_slice_ok = False
+                            self.request_hevc_keyframe()
+                        if 0 < delta < 0x8000:
+                            last_seq = seq
+
+                    cur_au_ts = rtp_ts
+
+                    # Güvenli FU-A kontrolü: Start biti olmayan yetim FU parçalarını
+                    # boş fu_buffer'a ekleyip bozuk başlıklı NAL üretmesini engelle.
+                    if len(payload) >= 2:
+                        p_nt = (payload[0] >> 1) & 0x3F
+                        if p_nt == 49:  # HEVC FU
+                            if len(payload) < 3:
+                                au_corrupt = True
+                                continue
+                            fu_start = bool(payload[2] & 0x80)
+                            if not fu_start and not fu_buffer:
+                                au_corrupt = True
+                                if marker:
+                                    stats_dropped_aus += 1
+                                    current_au.clear()
+                                    au_is_key = False
+                                    au_is_cra = False
+                                    au_has_vcl = False
+                                    au_has_rasl = False
+                                    au_first_slice_ok = False
+                                    au_corrupt = False
+                                    cur_au_ts = None
+                                continue
+
+                    nals.clear()
+                    depacketize_hevc(payload, fu_buffer, nals)
+                    for nal in nals:
+                        if not nal:
+                            continue
+                        nt = (nal[0] >> 1) & 0x3F
+                        if nt == _HEVC_NAL_VPS:
+                            vps = nal
+                        elif nt == _HEVC_NAL_SPS:
+                            sps = nal
+                        elif nt == _HEVC_NAL_PPS:
+                            pps = nal
+                        if _is_key_nal(nt):
+                            au_is_key = True
+                            if nt == 21:  # CRA_NUT
+                                au_is_cra = True
+                        if nt in (8, 9):  # RASL_N / RASL_R
+                            au_has_rasl = True
+                        if nt <= 31:
+                            is_first_slice = len(nal) > 2 and bool(nal[2] & 0x80)
+                            if not au_has_vcl:
+                                if is_first_slice:
+                                    au_first_slice_ok = True
+                                    au_has_vcl = True
+                                else:
+                                    # İlk VCL dilimi kayıp: yarım kareyi asla decode etme.
+                                    au_corrupt = True
+                                    wait_for_idr = True
+                                    reset_next_key = True
+                                    self.request_hevc_keyframe()
+                            elif is_first_slice:
+                                # Yeni resim başlıyor ama önceki AU'nun marker biti hiç
+                                # gelmediyse (kayıp paket) iki AU'yu birleştirmeyiz.
+                                au_corrupt = True
+                                wait_for_idr = True
+                                reset_next_key = True
+                                fu_buffer.clear()
+                                current_au.clear()
+                                au_is_key = False
+                                au_is_cra = False
+                                au_has_rasl = False
+                                au_first_slice_ok = False
+                                self.request_hevc_keyframe()
+                        current_au.append(nal)
+
+                    if vps is not None and sps is not None and pps is not None:
+                        param_key = (vps, sps, pps)
+                        if param_key != last_param_key:
+                            try:
+                                codec_str = hevc_codec_string_from_sps(sps)
+                                hvcc = hevc_decoder_configuration_record(vps, sps, pps)
+                                sw, sh = _parse_hevc_sps_dimensions(sps)
+                                if sw <= 0 or sh <= 0:
+                                    sw, sh = cfg_w, cfg_h
+                                self._hevc_config = {
+                                    "codec": codec_str,
+                                    "description": base64.b64encode(hvcc).decode("ascii"),
+                                    "codedWidth": sw,
+                                    "codedHeight": sh,
+                                }
+                                self._stats.videoCodec = dict(self._hevc_config)
+                                last_param_key = param_key
+                                reset_next_key = True
+                                await self._broadcast_status()
+                            except Exception as codec_err:
+                                log.info("HEVC codec ayrıştırma hatası: %s", codec_err)
+
+                    if marker:
+                        now = time.monotonic()
+                        self._rtp_last_frame_pkts = self._rtp_cur_frame_pkts
+                        self._rtp_cur_frame_pkts = 0
+                        if au_corrupt:
+                            stats_dropped_aus += 1
+                            wait_for_idr = True
+                            reset_next_key = True
+                            fu_buffer.clear()
+                            current_au.clear()
+                            self.request_hevc_keyframe()
+                        elif current_au and au_has_vcl and au_first_slice_ok and self._hevc_config is not None:
+                            if wait_for_idr:
+                                if au_is_key:
+                                    wait_for_idr = False
+                                    skip_rasl_after_cra = au_is_cra
+                            if not wait_for_idr:
+                                # CRA sonrası gelen RASL kareleri kayıp referanslara
+                                # baktığı için yeşil/gri blok bozulması yapar; atlıyoruz.
+                                if skip_rasl_after_cra and au_has_rasl and not au_is_key:
+                                    pass
+                                else:
+                                    if not au_is_key:
+                                        skip_rasl_after_cra = False
+                                    out_nals = current_au
+                                    if au_is_key and vps is not None and sps is not None and pps is not None:
+                                        nal_types = {(n[0] >> 1) & 0x3F for n in current_au if n}
+                                        prefix: list[bytes] = []
+                                        if _HEVC_NAL_VPS not in nal_types:
+                                            prefix.append(vps)
+                                        if _HEVC_NAL_SPS not in nal_types:
+                                            prefix.append(sps)
+                                        if _HEVC_NAL_PPS not in nal_types:
+                                            prefix.append(pps)
+                                        if prefix:
+                                            out_nals = prefix + current_au
+                                    au_bytes = b"".join(len(n).to_bytes(4, "big") + n for n in out_nals)
+                                    tag = b"\x04" if (au_is_key and reset_next_key) else (b"\x02" if au_is_key else b"\x03")
+                                    pkt = tag + au_bytes
+                                    if au_is_key:
+                                        reset_next_key = False
+                                    # IDR beklerken delta göndermiyoruz; bu sayede eksik
+                                    # referanslı kareler istemcide mozaik/leke oluşturmaz.
+                                    self._hevc_ready = True
+                                    self._hevc_last_au_at = now
+                                    self._broadcast_frame(pkt, kind="hevc")
+
+                                    # Hareket sonrası otomatik Settle-IDR tazelemesi (0.45 sn)
+                                    motion_bytes_win.append((now, len(pkt)))
+                                    cutoff_t = now - 1.0
+                                    if len(motion_bytes_win) > 2 and motion_bytes_win[0][0] < cutoff_t:
+                                        motion_bytes_win = [(t, sz) for t, sz in motion_bytes_win if t >= cutoff_t]
+                                    bps = sum(sz for _, sz in motion_bytes_win)
+                                    if bps >= 200_000:
+                                        motion_was_active = True
+                                        quiet_since_t = None
+                                        settle_sent_for_pause = False
+                                    elif motion_was_active:
+                                        if quiet_since_t is None:
+                                            quiet_since_t = now
+                                        elif not settle_sent_for_pause and (now - quiet_since_t) >= 0.45:
+                                            settle_sent_for_pause = True
+                                            motion_was_active = False
+                                            self.request_hevc_keyframe()
+
+                                    hevc_total += 1
+                                    hevc_win_count += 1
+                                    au_dt_ms = (now - hevc_last_au_t) * 1000.0
+                                    hevc_last_au_t = now
+                                    elapsed = now - hevc_win_start
+                                    fps = self._stats.fps
+                                    if elapsed >= 0.8:
+                                        fps = hevc_win_count / elapsed
+                                        hevc_win_start = now
+                                        hevc_win_count = 0
+
+                                    if not self._any_image_listener() and self._any_hevc_listener():
+                                        self._stats.streamMode = "hevc"
+                                        self._stats.fps = round(fps, 1)
+                                        self._stats.frames = hevc_total
+                                        self._stats.latencyMs = round(min(au_dt_ms, 999.0), 1)
+                                        if (hevc_total == 1) or (now - hevc_last_status_t >= 0.8):
+                                            hevc_last_status_t = now
+                                            await self._broadcast_status()
+                        if now - stats_last_log_t >= 10.0:
+                            if stats_gaps or stats_dropped_aus:
+                                log.info(
+                                    "HEVC RTP stats (10s): pkts=%d gaps=%d dropped_aus=%d",
+                                    stats_pkts,
+                                    stats_gaps,
+                                    stats_dropped_aus,
+                                )
+                            stats_pkts = 0
+                            stats_gaps = 0
+                            stats_dropped_aus = 0
+                            stats_last_log_t = now
+                        current_au.clear()
+                        au_is_key = False
+                        au_is_cra = False
+                        au_corrupt = False
+                        au_has_vcl = False
+                        au_has_rasl = False
+                        au_first_slice_ok = False
+                        cur_au_ts = None
+
+                if not self._stop_event.is_set():
+                    # RTP döngüsü beklenmedik şekilde bittiyse HEVC'i ölü say:
+                    # ekran görüntüsü yedeği devreye girsin, istemci donmasın.
+                    self._hevc_ready = False
+                    self._hevc_last_au_at = 0.0
+                    log.warning("HEVC RTP akışı kesildi; PNG/JPEG yedek moduna geçiliyor.")
+
+            drain_task = asyncio.create_task(_hevc_rtp_loop())
             owned_resources.append(("task", drain_task))
 
             hid = _GuardedUniversalHIDService(rsd)
@@ -1119,86 +3556,136 @@ class MirrorSession:
             self._touch_service_id = DIGITIZER_SURFACE_MAIN_TOUCHSCREEN
             await self._set_status(
                 touchAvailable=True,
-                touchMessage="USB Dokunma Etkin (Fare ile ekrana tıklayıp sürükleyebilirsiniz)",
+                touchMessage=f"{self._via} Dokunma Etkin (Fare ile ekrana tıklayıp sürükleyebilirsiniz)",
             )
         except CoreDeviceError as err:
             detail = str(err)
             if "9021" in detail:
                 msg = (
-                    f"USB dokunma bu iOS sürümünde ({product_version or 'mevcut'}) desteklenmiyor; "
+                    f"{self._via} dokunma bu iOS sürümünde ({product_version or 'mevcut'}) desteklenmiyor; "
                     "ekran yansıtma sorunsuz devam ediyor. Fare/klavye için Bluetooth AssistiveTouch kullanabilirsiniz."
                 )
             else:
-                msg = "USB dokunma başlatılamadı; ekran yansıtma devam ediyor."
+                msg = f"{self._via} dokunma başlatılamadı; ekran yansıtma devam ediyor."
             await self._set_status(touchAvailable=False, touchMessage=msg)
         except Exception as err:
-            log.info("USB HID dokunma devre dışı (yansıtma devam ediyor): %s", err)
+            log.info("%s HID dokunma devre dışı (yansıtma devam ediyor): %s", self._via, err)
             await self._set_status(
                 touchAvailable=False,
-                touchMessage="USB dokunma bu cihaz/sürümde kullanılamıyor; ekran yansıtma devam ediyor.",
+                touchMessage=f"{self._via} dokunma bu cihaz/sürümde kullanılamıyor; ekran yansıtma devam ediyor.",
             )
 
         return owned_resources
 
     async def _run_session(self, udid: str) -> None:
-        lockdown = None
-        tunnel: Optional[userspace_tunnel.UserspaceRsdTunnel] = None
+        conn: Optional[_DeviceConnection] = None
+        tunnel: Any = None
         rsd = None
         hub = None
         screenshot_svc = None
         legacy_screenshot = None
         extra_resources: list[Any] = []
-        stage = "USB bağlantısı"
+        stage = "Bağlantı"
+        is_wifi = False
+        self._hevc_ready = False
+        self._hevc_config = None
+        self._hevc_last_au_at = 0.0
+        self._rtcp_transport = None
+        self._rtcp_dest = None
 
         try:
-            if not await asyncio.to_thread(check_usbmux_port):
-                raise ConnectionFailedToUsbmuxdError()
-
-            stage = "Cihaz eşleştirme"
-            lockdown = await asyncio.wait_for(
-                create_using_usbmux(serial=udid, connection_type="USB", autopair=True),
-                timeout=8.0,
-            )
-            vals = getattr(lockdown, "all_values", {}) or {}
-            device_name = str(vals.get("DeviceName") or udid)
-            product_version = str(vals.get("ProductVersion") or "")
-            major = _parse_major_version(product_version)
-
-            stage = "Geliştirici Modu kontrolü"
-            await self._set_status(
-                deviceName=device_name,
-                productVersion=product_version,
-                statusText="Geliştirici Modu ve DDI kontrol ediliyor...",
-            )
-
-            # Açıkça DeveloperModeStatus kontrolü (mümkünse mount öncesi net mesaj vermek için)
-            if hasattr(lockdown, "get_developer_mode_status"):
-                try:
-                    dev_enabled = await asyncio.wait_for(lockdown.get_developer_mode_status(), timeout=4.0)
-                    if dev_enabled is False:
-                        raise DeveloperModeIsNotEnabledError()
-                except DeveloperModeIsNotEnabledError:
+            await self._set_status(statusText="iPhone bağlantısı aranıyor (USB veya Wi-Fi)...")
+            rp_target: Optional[tuple[str, str, int]] = None
+            try:
+                conn = await _open_device_lockdown(
+                    udid,
+                    autopair_usb=True,
+                    start_heartbeat_for_wifi=True,
+                    timeout=12.0,
+                )
+            except (DeviceNotFoundError, NotPairedError, ConnectionFailedToUsbmuxdError):
+                rp_target = await _find_remote_pairing_target(udid)
+                if rp_target is None:
                     raise
-                except Exception:
-                    pass
 
-            stage = "Geliştirici imajı (DDI) doğrulama"
-            await ensure_ddi_mounted(
-                lockdown,
-                on_status=lambda msg: self._set_status(statusText=msg),
-            )
+            if conn is not None:
+                lockdown = conn.lockdown
+                is_wifi = conn.is_wifi
+                self._via = conn.via_label
+                await self._set_status(
+                    connectionType="wifi" if is_wifi else "usb",
+                    statusText=f"iPhone'a {self._via} üzerinden bağlanılıyor...",
+                )
+
+                stage = "Cihaz eşleştirme"
+                vals = getattr(lockdown, "all_values", {}) or {}
+                device_name = str(vals.get("DeviceName") or udid)
+                product_version = str(vals.get("ProductVersion") or "")
+                major = _parse_major_version(product_version)
+
+                stage = "Geliştirici Modu kontrolü"
+                await self._set_status(
+                    deviceName=device_name,
+                    productVersion=product_version,
+                    statusText="Geliştirici Modu ve DDI kontrol ediliyor...",
+                )
+
+                if hasattr(lockdown, "get_developer_mode_status"):
+                    try:
+                        dev_enabled = await asyncio.wait_for(lockdown.get_developer_mode_status(), timeout=4.0)
+                        if dev_enabled is False:
+                            raise DeveloperModeIsNotEnabledError()
+                    except DeveloperModeIsNotEnabledError:
+                        raise
+                    except Exception:
+                        pass
+
+                stage = "Geliştirici imajı (DDI) doğrulama"
+                await ensure_ddi_mounted(
+                    lockdown,
+                    on_status=lambda msg: self._set_status(statusText=msg),
+                )
+
+                frame_timeout = 12.0 if is_wifi else 6.0
+                if major >= 17 or major == 0:
+                    stage = f"{self._via} tüneli kurulumu"
+                    await self._set_status(statusText=f"{self._via} userspace tüneli (Admin gerekmez) kuruluyor...")
+                    if conn.transport == "usb":
+                        await _close_device_connection(conn)
+                        conn = None
+                        tunnel = userspace_tunnel.UserspaceRsdTunnel(serial=udid, autopair=True)
+                        rsd = await asyncio.wait_for(tunnel.aopen(), timeout=20.0)
+                    else:
+                        tunnel = _LockdownUserspaceTunnel(lockdown)
+                        rsd = await asyncio.wait_for(tunnel.aopen(), timeout=30.0)
+                    self._rsd = rsd
+            else:
+                assert rp_target is not None
+                is_wifi = True
+                self._via = "Wi-Fi (RemotePairing)"
+                frame_timeout = 12.0
+                major = 17
+                stage = "Wi-Fi RemotePairing tüneli"
+                await self._set_status(
+                    connectionType="wifi",
+                    statusText="Wi-Fi RemotePairing tüneli kuruluyor...",
+                )
+                tunnel = _RemotePairingUserspaceTunnel(*rp_target)
+                rsd = await asyncio.wait_for(tunnel.aopen(), timeout=30.0)
+                self._rsd = rsd
+                peer_props = (getattr(rsd, "peer_info", {}) or {}).get("Properties", {}) or {}
+                meta = _read_remote_pairing_record_meta(_udid_key(udid))
+                device_name = str(
+                    peer_props.get("DeviceName")
+                    or _remote_pairing_names.get(_udid_key(udid))
+                    or meta.get("peer_name")
+                    or udid
+                )
+                product_version = str(getattr(rsd, "product_version", "") or peer_props.get("OSVersion") or "")
+                major = _parse_major_version(product_version) or 17
+                await self._set_status(deviceName=device_name, productVersion=product_version)
 
             if major >= 17 or major == 0:
-                stage = "USB tüneli kurulumu"
-                await self._set_status(statusText="USB userspace tüneli (Admin gerekmez) kuruluyor...")
-                # iOS 17+ CoreDevice tüneli kurmadan önce lockdown bağlantısını kapatıyoruz;
-                # UserspaceRsdTunnel kendi bağlantısını yönetir ve kapanışta serbest bırakır.
-                await _close_lockdown(lockdown)
-                lockdown = None
-
-                tunnel = userspace_tunnel.UserspaceRsdTunnel(serial=udid, autopair=True)
-                rsd = await asyncio.wait_for(tunnel.aopen(), timeout=20.0)
-                self._rsd = rsd
 
                 stage = "Ekran yakalama servisi"
                 await self._set_status(statusText="Ekran yakalama servisi başlatılıyor...")
@@ -1215,7 +3702,7 @@ class MirrorSession:
                 stage = "Ekran yakalama"
                 await self._set_status(
                     state="running",
-                    statusText="USB üzerinden canlı ekran yansıtılıyor",
+                    statusText=f"{self._via} üzerinden canlı ekran yansıtılıyor",
                     error=None,
                 )
 
@@ -1226,8 +3713,38 @@ class MirrorSession:
                 last_status_at = frame_window_start
 
                 while not self._stop_event.is_set():
+                    hevc_direct = (
+                        total_frames >= 1
+                        and self._hevc_stream_alive()
+                        and self._any_hevc_listener()
+                        and not self._any_image_listener()
+                    )
+                    if hevc_direct:
+                        # HEVC akıyor: pahalı ekran görüntüsü döngüsünü duraklat,
+                        # ama akışın canlılığını düzenli aralıklarla kontrol et.
+                        with contextlib.suppress(TimeoutError, asyncio.TimeoutError):
+                            await asyncio.wait_for(self._stop_event.wait(), timeout=0.25)
+                        continue
+
+                    # HEVC bekleniyor ya da tıkandı: istemci donmuş kalmasın diye
+                    # düşük hızlı PNG/JPEG kareleri yedek olarak gönderilir.
+                    hevc_fallback = (
+                        self._any_hevc_listener()
+                        and not self._any_image_listener()
+                        and not self._hevc_stream_alive()
+                    )
+                    if hevc_fallback:
+                        ll_age = (
+                            time.monotonic() - self._hevc_last_au_at
+                            if self._hevc_last_au_at > 0.0
+                            else 0.0
+                        )
+                        # Uzun süre sessiz kalan cihaza PLI yağdırmayız.
+                        if ll_age < 10.0:
+                            self.request_hevc_keyframe()
+
                     t0 = time.perf_counter()
-                    raw = await asyncio.wait_for(channel.invoke("takeScreenshot"), timeout=6.0)
+                    raw = await asyncio.wait_for(channel.invoke("takeScreenshot"), timeout=frame_timeout)
                     data = raw if isinstance(raw, bytes) else bytes(raw)
                     if not data.startswith(PNG_SIGNATURE):
                         raise ValueError("Cihazdan geçersiz ekran görüntüsü verisi geldi.")
@@ -1239,13 +3756,19 @@ class MirrorSession:
                         or data != last_sent_frame
                     )
                     if changed:
-                        w, h = parse_png_dimensions(data)
+                        encoded, w, h, img_mode = await asyncio.to_thread(
+                            _encode_screenshot_sync, data, self._target_height
+                        )
                         self._stats.width = w or self._stats.width
                         self._stats.height = h or self._stats.height
+                        if not hevc_fallback:
+                            self._stats.streamMode = img_mode
                         total_frames += 1
                         frame_window_count += 1
                         last_sent_frame = data
-                        self._broadcast_frame(data)
+                        self._broadcast_frame(encoded, kind="image")
+                        if hevc_fallback:
+                            self._broadcast_fallback_frame(encoded)
 
                     now = time.monotonic()
                     elapsed = now - frame_window_start
@@ -1255,20 +3778,30 @@ class MirrorSession:
                         frame_window_start = now
                         frame_window_count = 0
 
-                    self._stats.latencyMs = round(latency_ms, 1)
-                    self._stats.fps = round(fps, 1)
-                    self._stats.frames = total_frames
-                    self._stats.maxFps = self._max_fps
+                    if not (
+                        self._hevc_stream_alive()
+                        and self._any_hevc_listener()
+                        and not self._any_image_listener()
+                    ):
+                        self._stats.latencyMs = round(latency_ms, 1)
+                        self._stats.fps = round(fps, 1)
+                        self._stats.frames = total_frames
+                        self._stats.maxFps = self._max_fps
 
-                    if (changed and total_frames == 1) or (now - last_status_at >= 0.8):
-                        last_status_at = now
-                        await self._broadcast_status()
+                        if (changed and total_frames == 1) or (now - last_status_at >= 0.8):
+                            last_status_at = now
+                            await self._broadcast_status()
 
-                    if self._max_fps > 0:
-                        remaining = (1.0 / self._max_fps) - (time.perf_counter() - t0)
-                        if remaining > 0.002:
-                            with contextlib.suppress(TimeoutError):
-                                await asyncio.wait_for(self._stop_event.wait(), timeout=remaining)
+                    if hevc_fallback:
+                        target_dt = 0.35 if ll_age < 10.0 else 1.0
+                    elif self._max_fps > 0:
+                        target_dt = 1.0 / self._max_fps
+                    else:
+                        target_dt = 0.0
+                    remaining = target_dt - (time.perf_counter() - t0)
+                    if remaining > 0.002:
+                        with contextlib.suppress(TimeoutError, asyncio.TimeoutError):
+                            await asyncio.wait_for(self._stop_event.wait(), timeout=remaining)
             else:
                 # iOS <= 16 yedek yolu (ScreenshotService)
                 await self._set_status(statusText="iOS 16 ve altı ekran yakalama servisi açılıyor...")
@@ -1277,8 +3810,8 @@ class MirrorSession:
                 await self._set_status(
                     state="running",
                     touchAvailable=False,
-                    touchMessage="USB dokunma yalnızca iOS 17+ cihazlarda desteklenir; fare için Bluetooth AssistiveTouch kullanabilirsiniz.",
-                    statusText="USB üzerinden canlı ekran yansıtılıyor",
+                    touchMessage="Dokunma kontrolü yalnızca iOS 17+ cihazlarda desteklenir; fare için Bluetooth AssistiveTouch kullanabilirsiniz.",
+                    statusText=f"{self._via} üzerinden canlı ekran yansıtılıyor",
                     error=None,
                 )
                 frame_window_start = time.monotonic()
@@ -1288,7 +3821,7 @@ class MirrorSession:
                 last_status_at = frame_window_start
                 while not self._stop_event.is_set():
                     t0 = time.perf_counter()
-                    raw = await asyncio.wait_for(legacy_screenshot.take_screenshot(), timeout=6.0)
+                    raw = await asyncio.wait_for(legacy_screenshot.take_screenshot(), timeout=frame_timeout)
                     data = raw if isinstance(raw, bytes) else bytes(raw)
                     if not data.startswith(PNG_SIGNATURE):
                         raise ValueError("Cihazdan geçersiz ekran görüntüsü verisi geldi.")
@@ -1330,9 +3863,21 @@ class MirrorSession:
             raise
         except Exception as error:
             code, message = _translate_device_error(error)
-            if code == "hata":
+            if is_wifi:
+                if code == "tunnel_yok" or (code == "hata" and "tünel" in stage):
+                    message = (
+                        "Wi-Fi üzerinden iOS 17+ geliştirici tüneli kurulamadı. Telefonun kilidini açık tutup "
+                        "bilgisayarla aynı Wi-Fi ağında olduğundan emin olun ve tekrar deneyin. Sorun sürerse "
+                        "telefonu USB kablosuyla bağlayın; uygulama otomatik olarak USB'yi kullanır."
+                    )
+                elif code == "guven_gerekli":
+                    message = (
+                        "iPhone Wi-Fi üzerinden eşleştirme kabul etmez. Telefonu bir kez USB ile bağlayıp "
+                        "'Bu Bilgisayara Güven' deyin; sonra kablosuz çalışır."
+                    )
+            if code == "hata" and not is_wifi:
                 message = f"[{stage}] {message}"
-            log.exception("Yansıtma oturumu hata ile sonlandı (aşama=%s): %s", stage, error)
+            log.exception("Yansıtma oturumu hata ile sonlandı (aşama=%s, wifi=%s): %s", stage, is_wifi, error)
             await self._set_status(
                 state="error",
                 fps=0.0,
@@ -1343,6 +3888,11 @@ class MirrorSession:
             self._hid = None
             self._rsd = None
             self._last_frame_bytes = None
+            self._hevc_ready = False
+            self._hevc_config = None
+            self._hevc_last_au_at = 0.0
+            self._rtcp_transport = None
+            self._rtcp_dest = None
             for kind, obj in reversed(extra_resources):
                 if kind == "display_stop":
                     disp, sid = obj
@@ -1377,7 +3927,7 @@ class MirrorSession:
             elif rsd is not None:
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(rsd.__aexit__(None, None, None), timeout=3.0)
-            await _close_lockdown(lockdown)
+            await _close_device_connection(conn)
 
 
 def _get_pc_app_log_path() -> Path:
@@ -1481,15 +4031,10 @@ class DeviceLogManager:
         return self.status()
 
     async def _collect_loop(self, udid: str) -> None:
-        lockdown = None
+        conn: Optional[_DeviceConnection] = None
         try:
-            if not await asyncio.to_thread(check_usbmux_port):
-                raise ConnectionFailedToUsbmuxdError()
-
-            lockdown = await asyncio.wait_for(
-                create_using_usbmux(serial=udid, connection_type="USB", autopair=True),
-                timeout=8.0,
-            )
+            conn = await _open_device_lockdown(udid, autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+            lockdown = conn.lockdown
             vals = getattr(lockdown, "all_values", {}) or {}
             self.device_name = str(vals.get("DeviceName") or udid)
 
@@ -1536,7 +4081,7 @@ class DeviceLogManager:
             log.warning("Cihaz log akışı durdu (%s): %s", udid[:8], err)
         finally:
             self.running = False
-            await _close_lockdown(lockdown)
+            await _close_device_connection(conn)
 
     def _filter_entries(self, filter_text: str = "", level: str = "all") -> list[str]:
         level_key = (level or "all").strip().lower()
@@ -1743,22 +4288,14 @@ async def _scan_crash_directory(afc: AfcService, base_dir: str, out: list[dict[s
 
 
 async def list_crash_reports(udid: str, limit: int = 40) -> dict[str, Any]:
-    """iPhone üzerindeki çökme (.ips / .crash) raporlarını iTunes usbmuxd üzerinden listeler."""
+    """iPhone üzerindeki çökme (.ips / .crash) raporlarını USB veya Wi-Fi üzerinden listeler."""
     if not udid or not udid.strip():
         return {"ok": False, "reports": [], "error": "Önce bir iPhone seçin."}
-    if not await asyncio.to_thread(check_usbmux_port):
-        return {
-            "ok": False,
-            "reports": [],
-            "error": "iTunes Apple Mobile Device Service (127.0.0.1:27015) bulunamadı.",
-        }
 
-    lockdown = None
+    conn: Optional[_DeviceConnection] = None
     try:
-        lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-            timeout=8.0,
-        )
+        conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+        lockdown = conn.lockdown
         await _trigger_crash_mover(lockdown)
         reports: list[dict[str, Any]] = []
         async with AfcService(lockdown, service_name=CRASH_COPY_SERVICE) as afc:
@@ -1775,7 +4312,7 @@ async def list_crash_reports(udid: str, limit: int = 40) -> dict[str, Any]:
         _, message = _translate_device_error(err)
         return {"ok": False, "reports": [], "error": message}
     finally:
-        await _close_lockdown(lockdown)
+        await _close_device_connection(conn)
 
 
 def _truncate_crash_bytes_for_zip(raw: bytes, max_zip_bytes: int, archive_name: str, summary_text: str) -> bytes:
@@ -1807,8 +4344,6 @@ async def export_crash_reports_alm(udid: str, report_path: str = "") -> tuple[st
     """Seçili veya en yeni çökme raporlarını ALM < 3 MB uyumlu ZIP arşivi olarak indirir."""
     if not udid or not udid.strip():
         raise ValueError("Önce bir iPhone seçin.")
-    if not await asyncio.to_thread(check_usbmux_port):
-        raise ConnectionFailedToUsbmuxdError()
 
     clean_req = (report_path or "").strip()
     if clean_req:
@@ -1819,12 +4354,10 @@ async def export_crash_reports_alm(udid: str, report_path: str = "") -> tuple[st
             raise ValueError("Geçersiz çökme raporu yolu.")
         clean_req = "/" + "/".join(parts)
 
-    lockdown = None
+    conn: Optional[_DeviceConnection] = None
     try:
-        lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-            timeout=8.0,
-        )
+        conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+        lockdown = conn.lockdown
         vals = getattr(lockdown, "all_values", {}) or {}
         device_name = str(vals.get("DeviceName") or udid)
         await _trigger_crash_mover(lockdown)
@@ -1932,7 +4465,7 @@ async def export_crash_reports_alm(udid: str, report_path: str = "") -> tuple[st
             {"sizeBytes": len(zip_bytes), "includedCount": included_count, "trimmed": trimmed},
         )
     finally:
-        await _close_lockdown(lockdown)
+        await _close_device_connection(conn)
 
 
 def _guess_content_type(filename: str) -> str:
@@ -1983,19 +4516,11 @@ async def list_installed_apps(udid: str) -> dict[str, Any]:
     """iPhone üzerinde yüklü kullanıcı uygulamalarını (Bundle ID ve Dosya Paylaşımı bilgisiyle) listeler."""
     if not udid or not udid.strip():
         return {"ok": False, "apps": [], "error": "Önce bir iPhone seçin."}
-    if not await asyncio.to_thread(check_usbmux_port):
-        return {
-            "ok": False,
-            "apps": [],
-            "error": "iTunes Apple Mobile Device Service (127.0.0.1:27015) bulunamadı.",
-        }
 
-    lockdown = None
+    conn: Optional[_DeviceConnection] = None
     try:
-        lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-            timeout=8.0,
-        )
+        conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+        lockdown = conn.lockdown
         async with InstallationProxyService(lockdown) as proxy:
             raw_apps = await asyncio.wait_for(proxy.get_apps(application_type="User"), timeout=15.0)
 
@@ -2030,7 +4555,7 @@ async def list_installed_apps(udid: str) -> dict[str, Any]:
         _, message = _translate_device_error(err)
         return {"ok": False, "apps": [], "error": message}
     finally:
-        await _close_lockdown(lockdown)
+        await _close_device_connection(conn)
 
 
 async def _open_house_arrest(lockdown, bundle_id: str) -> tuple[HouseArrestService, str]:
@@ -2130,20 +4655,12 @@ async def list_app_files(
         return {"ok": False, "files": [], "error": "Önce bir iPhone seçin."}
     if not bundle_id or not bundle_id.strip():
         return {"ok": False, "files": [], "error": "Önce bir uygulama seçin."}
-    if not await asyncio.to_thread(check_usbmux_port):
-        return {
-            "ok": False,
-            "files": [],
-            "error": "iTunes Apple Mobile Device Service (127.0.0.1:27015) bulunamadı.",
-        }
 
-    lockdown = None
+    conn: Optional[_DeviceConnection] = None
     house_arrest = None
     try:
-        lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-            timeout=8.0,
-        )
+        conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+        lockdown = conn.lockdown
         house_arrest, mode = await _open_house_arrest(lockdown, bundle_id.strip())
         roots = ["/Documents", "/Library/Logs", "/Library/Caches", "/tmp", "/"] if mode == "container" else ["/Documents", "/"]
         raw_files = await _walk_afc_files(house_arrest, roots, max_depth=4, max_entries=1200, only_logs=only_logs)
@@ -2172,7 +4689,7 @@ async def list_app_files(
         if house_arrest is not None:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(house_arrest.close(), timeout=2.0)
-        await _close_lockdown(lockdown)
+        await _close_device_connection(conn)
 
 
 async def scan_recent_shake_logs(
@@ -2184,20 +4701,11 @@ async def scan_recent_shake_logs(
     """Paylaşımlı uygulama Documents klasörlerini ve iPhone Downloads alanını tarayıp en yeni log dosyalarını döndürür."""
     if not udid or not udid.strip():
         return {"ok": False, "files": [], "warnings": [], "error": "Önce bir iPhone seçin."}
-    if not await asyncio.to_thread(check_usbmux_port):
-        return {
-            "ok": False,
-            "files": [],
-            "warnings": [],
-            "error": "iTunes Apple Mobile Device Service (127.0.0.1:27015) bulunamadı.",
-        }
 
-    lockdown = None
+    conn: Optional[_DeviceConnection] = None
     try:
-        lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-            timeout=8.0,
-        )
+        conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+        lockdown = conn.lockdown
         all_files: list[dict[str, Any]] = []
         warnings: list[str] = []
         scanned_bids: set[str] = set()
@@ -2276,7 +4784,7 @@ async def scan_recent_shake_logs(
         _, message = _translate_device_error(err)
         return {"ok": False, "files": [], "warnings": [], "error": message}
     finally:
-        await _close_lockdown(lockdown)
+        await _close_device_connection(conn)
 
 
 def _ensure_windows_utf8_txt(raw: bytes) -> bytes:
@@ -2447,21 +4955,17 @@ async def read_shake_file(
     """Seçili iPhone uygulama sandbox'ından veya Downloads alanından tek bir dosyayı (ve tarih damgasını) okur."""
     if not udid or not udid.strip():
         raise ValueError("Önce bir iPhone seçin.")
-    if not await asyncio.to_thread(check_usbmux_port):
-        raise ConnectionFailedToUsbmuxdError()
 
     clean_path = _sanitize_device_path(file_path)
     src = (source_type or "").strip().lower()
     if src not in ("app", "media"):
         raise ValueError("Geçersiz dosya kaynağı.")
 
-    lockdown = None
+    conn: Optional[_DeviceConnection] = None
     svc = None
     try:
-        lockdown = await asyncio.wait_for(
-            create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-            timeout=8.0,
-        )
+        conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=10.0)
+        lockdown = conn.lockdown
         if src == "app":
             svc, _ = await _open_house_arrest(lockdown, bundle_id)
         else:
@@ -2481,7 +4985,7 @@ async def read_shake_file(
         if svc is not None:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(svc.close(), timeout=2.0)
-        await _close_lockdown(lockdown)
+        await _close_device_connection(conn)
 
 
 async def preview_shake_file(
@@ -2576,29 +5080,39 @@ async def _pull_text_from_rsd(rsd: Any) -> Optional[str]:
 
 
 async def pull_iphone_clipboard(udid: str, session: Optional[MirrorSession] = None) -> dict[str, Any]:
-    """iPhone panosundaki metni (örn. Shake Log 'Kopyala' çıktısı) USB üzerinden PC'ye çeker."""
+    """iPhone panosundaki metni (örn. Shake Log 'Kopyala' çıktısı) USB veya Wi-Fi üzerinden PC'ye çeker."""
     if not udid or not udid.strip():
         return {"ok": False, "message": "Önce bir iPhone seçin."}
-    if not await asyncio.to_thread(check_usbmux_port):
-        return {"ok": False, "message": "iTunes Apple Mobile Device Service (127.0.0.1:27015) bulunamadı."}
 
     text: Optional[str] = None
-    tunnel: Optional[userspace_tunnel.UserspaceRsdTunnel] = None
-    lockdown = None
+    tunnel: Any = None
+    conn: Optional[_DeviceConnection] = None
     try:
         if session is not None and _udid_matches(session.active_udid(), udid) and session.active_rsd() is not None:
             text = await session.get_clipboard_text()
         else:
-            lockdown = await asyncio.wait_for(
-                create_using_usbmux(serial=udid.strip(), connection_type="USB", autopair=True),
-                timeout=8.0,
-            )
-            await ensure_ddi_mounted(lockdown)
-            await _close_lockdown(lockdown)
-            lockdown = None
+            rp_target: Optional[tuple[str, str, int]] = None
+            try:
+                conn = await _open_device_lockdown(udid.strip(), autopair_usb=True, start_heartbeat_for_wifi=True, timeout=12.0)
+            except (DeviceNotFoundError, NotPairedError, ConnectionFailedToUsbmuxdError):
+                rp_target = await _find_remote_pairing_target(udid.strip())
+                if rp_target is None:
+                    raise
 
-            tunnel = userspace_tunnel.UserspaceRsdTunnel(serial=udid.strip(), autopair=True)
-            rsd = await asyncio.wait_for(tunnel.aopen(), timeout=20.0)
+            if conn is not None:
+                await ensure_ddi_mounted(conn.lockdown)
+                if conn.transport == "usb":
+                    await _close_device_connection(conn)
+                    conn = None
+                    tunnel = userspace_tunnel.UserspaceRsdTunnel(serial=udid.strip(), autopair=True)
+                    rsd = await asyncio.wait_for(tunnel.aopen(), timeout=20.0)
+                else:
+                    tunnel = _LockdownUserspaceTunnel(conn.lockdown)
+                    rsd = await asyncio.wait_for(tunnel.aopen(), timeout=30.0)
+            else:
+                assert rp_target is not None
+                tunnel = _RemotePairingUserspaceTunnel(*rp_target)
+                rsd = await asyncio.wait_for(tunnel.aopen(), timeout=30.0)
             text = await _pull_text_from_rsd(rsd)
 
         if not text:
@@ -2639,7 +5153,7 @@ async def pull_iphone_clipboard(udid: str, session: Optional[MirrorSession] = No
         _, message = _translate_device_error(err)
         return {"ok": False, "message": message}
     finally:
-        await _close_lockdown(lockdown)
         if tunnel is not None:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(tunnel.aclose(), timeout=4.0)
+        await _close_device_connection(conn)

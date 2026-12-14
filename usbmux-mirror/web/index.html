@@ -7,164 +7,243 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23131a26'/%3E%3Crect x='19' y='9' width='26' height='46' rx='6' fill='%230b0f17' stroke='%233b82f6' stroke-width='3'/%3E%3Crect x='27' y='13' width='10' height='2.5' rx='1.2' fill='%233b82f6'/%3E%3Ccircle cx='32' cy='49' r='2' fill='%233b82f6'/%3E%3C/svg%3E" />
   <style>
     :root {
-      --bg: #0b0f17;
-      --panel: #131a26;
-      --panel-2: #192233;
-      --border: #263248;
-      --text: #eef3fb;
-      --muted: #98a6be;
+      --bg: #070b12;
+      --surface: #0f1623;
+      --surface-2: #151f30;
+      --surface-3: #1c283d;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.26);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
       --accent: #3b82f6;
       --accent-hover: #2563eb;
+      --accent-glow: rgba(59, 130, 246, 0.22);
       --ok: #10b981;
       --warn: #f59e0b;
       --err: #ef4444;
-      --radius: 12px;
+      --radius: 14px;
+      --radius-sm: 9px;
     }
     * { box-sizing: border-box; }
+    *::-webkit-scrollbar { width: 8px; height: 8px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
+    *::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.38); }
+
     body {
       margin: 0;
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: var(--bg);
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(1200px 600px at 50% -10%, rgba(37, 99, 235, 0.14), transparent 60%),
+        var(--bg);
       color: var(--text);
       min-height: 100vh;
       display: flex;
       flex-direction: column;
+      -webkit-font-smoothing: antialiased;
     }
+
     header {
-      background: var(--panel);
+      background: rgba(15, 22, 35, 0.88);
+      backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
-      padding: 10px 16px;
+      padding: 8px 16px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
     .brand h1 {
       margin: 0;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 600;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
     }
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
+      gap: 5px;
+      padding: 3px 9px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 500;
-      background: var(--panel-2);
+      background: var(--surface-2);
       border: 1px solid var(--border);
       color: var(--muted);
+      white-space: nowrap;
     }
-    .badge.ok { color: #6ee7b7; border-color: rgba(16,185,129,0.4); background: rgba(16,185,129,0.1); }
-    .badge.warn { color: #fcd34d; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
-    .badge.err { color: #fca5a5; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); }
+    .badge.ok { color: #6ee7b7; border-color: rgba(16,185,129,0.36); background: rgba(16,185,129,0.12); }
+    .badge.warn { color: #fcd34d; border-color: rgba(245,158,11,0.38); background: rgba(245,158,11,0.12); }
+    .badge.err { color: #fca5a5; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
     .dot {
-      width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+      width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0;
     }
+
     .toolbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+    }
+    .nav-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(7, 11, 18, 0.55);
+      border: 1px solid var(--border);
     }
     .sep {
       width: 1px;
-      height: 22px;
+      height: 20px;
       background: var(--border);
-      margin: 0 2px;
+      margin: 0 3px;
     }
-    button.nav-toggle {
-      position: relative;
+    .ico {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    select, input[type="text"] {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 11px;
+      font-size: 12.5px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    select:focus, input[type="text"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+    select { min-width: 220px; cursor: pointer; }
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
       padding: 7px 12px;
       font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s, box-shadow 0.15s;
+    }
+    button:hover:not(:disabled) {
+      background: var(--surface-3);
+      border-color: var(--border-strong);
+    }
+    button:active:not(:disabled) { transform: translateY(0.5px); }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
+    button.icon-only { padding: 7px 9px; }
+    button.primary {
+      background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+      border-color: rgba(96, 165, 250, 0.5);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.28);
+    }
+    button.primary:hover:not(:disabled) {
+      background: linear-gradient(180deg, #4f8ff7 0%, #1d4ed8 100%);
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.38);
+    }
+    button.danger {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.42);
+      color: #fecaca;
+    }
+    button.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.26); }
+    button.warn-btn {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+    }
+    button.warn-btn:hover:not(:disabled) { background: rgba(245, 158, 11, 0.26); }
+    button.ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+    }
+    button.ghost:hover:not(:disabled) {
+      background: var(--surface-2);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    button.nav-toggle {
+      position: relative;
+      padding: 6px 10px;
+      font-size: 12px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+    }
+    button.nav-toggle:hover:not(:disabled) {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: transparent;
     }
     button.nav-toggle.active {
-      background: rgba(59,130,246,0.18);
-      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.18);
+      border-color: rgba(59, 130, 246, 0.45);
       color: #fff;
     }
     button.nav-toggle.has-alert::after {
       content: "";
       position: absolute;
-      top: 5px;
-      right: 5px;
-      width: 7px;
-      height: 7px;
+      top: 4px;
+      right: 4px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
       background: var(--warn);
-      box-shadow: 0 0 0 2px var(--panel);
+      box-shadow: 0 0 0 2px var(--surface);
     }
-    select, input[type="text"] {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 13px;
-      outline: none;
-    }
-    select { min-width: 240px; }
-    button {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    button:hover:not(:disabled) { background: #222e44; border-color: #3a4c6e; }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    button.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
-    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
-    button.danger {
-      background: rgba(239,68,68,0.15);
-      border-color: rgba(239,68,68,0.45);
-      color: #fecaca;
-    }
-    button.danger:hover:not(:disabled) { background: rgba(239,68,68,0.28); }
-    button.warn-btn {
-      background: rgba(245,158,11,0.16);
-      border-color: rgba(245,158,11,0.5);
-      color: #fde68a;
-    }
-    button.warn-btn:hover:not(:disabled) { background: rgba(245,158,11,0.28); }
 
     .banner-wrap {
-      max-width: 1600px;
+      max-width: 1680px;
       width: 100%;
       margin: 0 auto;
-      padding: 0 16px;
+      padding: 0 14px;
     }
-    .banner-wrap .alert.show {
-      margin-top: 10px;
-    }
+    .banner-wrap .alert.show { margin-top: 8px; }
+
     main {
       flex: 1;
       display: grid;
       grid-template-columns: 1fr;
-      gap: 14px;
-      padding: 12px 16px 16px 16px;
-      max-width: 1600px;
+      gap: 12px;
+      padding: 10px 14px 12px 14px;
+      max-width: 1680px;
       width: 100%;
       margin: 0 auto;
+      min-height: 0;
     }
     main.drawer-open {
-      grid-template-columns: 340px 1fr;
+      grid-template-columns: 332px 1fr;
     }
     @media (max-width: 980px) {
       main.drawer-open { grid-template-columns: 1fr; }
@@ -174,18 +253,18 @@
       display: none;
       flex-direction: column;
       gap: 10px;
+      min-height: 0;
     }
-    main.drawer-open .sidebar {
-      display: flex;
-    }
+    main.drawer-open .sidebar { display: flex; }
+
     .card {
-      background: var(--panel);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 14px;
     }
     details.acc-card {
-      background: var(--panel);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       overflow: hidden;
@@ -194,7 +273,7 @@
       list-style: none;
       cursor: pointer;
       padding: 11px 14px;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 600;
       color: var(--text);
       display: flex;
@@ -218,14 +297,12 @@
       transition: transform 0.15s;
       display: inline-block;
     }
-    details.acc-card[open] > summary .acc-title::before {
-      transform: rotate(90deg);
-    }
+    details.acc-card[open] > summary .acc-title::before { transform: rotate(90deg); }
     .acc-body {
-      padding: 0 14px 14px 14px;
-      border-top: 1px solid rgba(38,50,72,0.55);
-      padding-top: 10px;
+      padding: 10px 14px 14px 14px;
+      border-top: 1px solid var(--border);
     }
+
     .field-group {
       display: flex;
       flex-direction: column;
@@ -233,15 +310,9 @@
       margin-bottom: 10px;
     }
     .field-group:last-child { margin-bottom: 0; }
-    .field-group label {
-      font-size: 12px;
-      color: var(--muted);
-      font-weight: 500;
-    }
-    .field-group select {
-      width: 100%;
-      min-width: 0;
-    }
+    .field-group label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .field-group select { width: 100%; min-width: 0; }
+
     .card h2 {
       margin: 0 0 10px 0;
       font-size: 14px;
@@ -252,29 +323,29 @@
       justify-content: space-between;
       gap: 8px;
     }
-    .muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .muted { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
     .kv {
       display: grid;
       grid-template-columns: auto 1fr;
       gap: 6px 12px;
-      font-size: 13px;
+      font-size: 12.5px;
       margin-top: 8px;
     }
     .kv .k { color: var(--muted); }
     .kv .v { text-align: right; font-weight: 500; word-break: break-word; }
 
     .dev-card {
-      border-color: rgba(245,158,11,0.45);
-      background: linear-gradient(180deg, rgba(245,158,11,0.08), var(--panel));
+      border-color: rgba(245, 158, 11, 0.38);
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.07), var(--surface));
     }
     .dev-card.ready {
-      border-color: rgba(16,185,129,0.35);
-      background: var(--panel);
+      border-color: rgba(16, 185, 129, 0.32);
+      background: var(--surface);
     }
     ol.steps {
       margin: 10px 0 0 0;
       padding-left: 18px;
-      font-size: 12.5px;
+      font-size: 12px;
       color: var(--muted);
       line-height: 1.55;
     }
@@ -283,84 +354,254 @@
 
     .alert {
       display: none;
-      padding: 12px 14px;
+      padding: 10px 13px;
       border-radius: 10px;
-      font-size: 13px;
+      font-size: 12.5px;
       line-height: 1.45;
       border: 1px solid transparent;
     }
     .alert.show { display: block; }
-    .alert.err {
-      background: rgba(239,68,68,0.14);
-      border-color: rgba(239,68,68,0.45);
-      color: #fecaca;
-    }
-    .alert.ok {
-      background: rgba(16,185,129,0.14);
-      border-color: rgba(16,185,129,0.45);
-      color: #a7f3d0;
-    }
-    .alert.info {
-      background: rgba(59,130,246,0.14);
-      border-color: rgba(59,130,246,0.45);
-      color: #bfdbfe;
-    }
+    .alert.err { background: rgba(239,68,68,0.13); border-color: rgba(239,68,68,0.4); color: #fecaca; }
+    .alert.ok { background: rgba(16,185,129,0.13); border-color: rgba(16,185,129,0.4); color: #a7f3d0; }
+    .alert.info { background: rgba(59,130,246,0.13); border-color: rgba(59,130,246,0.4); color: #bfdbfe; }
 
     .stage-wrap {
-      background: var(--panel);
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border-radius: 16px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      min-height: 620px;
+      min-height: calc(100vh - 82px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
     .stage-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 10px 14px;
+      gap: 8px;
+      padding: 8px 12px;
       border-bottom: 1px solid var(--border);
-      background: var(--panel-2);
+      background: rgba(21, 31, 48, 0.72);
     }
     .stats {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
     }
+    .stage-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .stage-actions button {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
     .stage {
       position: relative;
       flex: 1;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #070a10;
-      padding: 12px;
+      background:
+        radial-gradient(620px 480px at 50% 48%, rgba(59, 130, 246, 0.11), transparent 60%),
+        radial-gradient(500px 400px at 50% 56%, rgba(16, 185, 129, 0.05), transparent 65%),
+        #05080f;
+      padding: 14px;
       overflow: hidden;
+      min-height: 460px;
+    }
+    .phone-frame {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      padding: 8px;
+      border-radius: 30px;
+      background: linear-gradient(155deg, #27344d 0%, #0d1320 48%, #1d293f 100%);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow:
+        0 26px 70px rgba(0, 0, 0, 0.78),
+        0 0 0 1px rgba(0, 0, 0, 0.65) inset;
+      transition: opacity 0.2s ease;
+    }
+    .phone-frame.empty {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      padding: 0;
     }
     canvas {
+      display: block;
+      width: auto;
+      height: auto;
       max-width: 100%;
-      max-height: calc(100vh - 155px);
-      border-radius: 10px;
-      border: 1px solid var(--border);
+      max-height: calc(100vh - 188px);
+      border-radius: 22px;
       background: #000;
       touch-action: none;
     }
+
+    .stage-dock {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-top: 1px solid var(--border);
+      background: rgba(15, 22, 35, 0.92);
+    }
+    .dock-paste {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 240px;
+      max-width: 460px;
+    }
+    .dock-paste input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 10px;
+      font-size: 12.5px;
+    }
+    .dock-paste button {
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+    .dock-settings {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .dock-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .dock-field select {
+      min-width: 0;
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+
     .placeholder {
       position: absolute;
       text-align: center;
       max-width: 440px;
-      padding: 24px;
+      width: calc(100% - 32px);
+      padding: 28px 26px;
+      border-radius: 18px;
+      background: rgba(15, 22, 35, 0.9);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
       color: var(--muted);
-      pointer-events: none;
+    }
+    .placeholder-icon {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 14px auto;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #60a5fa;
     }
     .placeholder h3 {
       margin: 0 0 8px 0;
       color: var(--text);
       font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .onboard-steps {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 14px 0 16px 0;
+    }
+    .step-chip {
+      font-size: 11.5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+    }
+    .step-chip b { color: #60a5fa; margin-right: 3px; }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(4, 7, 13, 0.78);
+      backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 500px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 18px 20px;
+      box-shadow: 0 28px 72px rgba(0,0,0,0.8);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .modal-head h2 { margin: 0; font-size: 15.5px; font-weight: 600; }
+    .pin-box {
+      display: none;
+      margin: 12px 0;
+      padding: 16px;
+      text-align: center;
+      border-radius: 12px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.5);
+    }
+    .pin-box.show { display: block; }
+    .pin-code {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: 8px;
+      color: #fff;
+      margin-top: 4px;
+    }
+    .rp-rec-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      margin-top: 6px;
     }
     .paste-row {
       display: flex;
@@ -370,14 +611,12 @@
     .paste-row input { flex: 1; min-width: 0; }
     .log-section {
       display: none;
-      max-width: 1600px;
+      max-width: 1680px;
       width: 100%;
-      margin: 0 auto 18px auto;
-      padding: 0 16px;
+      margin: 0 auto 16px auto;
+      padding: 0 14px;
     }
-    .log-section.open {
-      display: block;
-    }
+    .log-section.open { display: block; }
     .log-controls {
       display: flex;
       flex-wrap: wrap;
@@ -385,15 +624,12 @@
       gap: 8px;
       margin-bottom: 10px;
     }
-    .log-controls input[type="text"] {
-      flex: 1;
-      min-width: 220px;
-    }
+    .log-controls input[type="text"] { flex: 1; min-width: 220px; }
     .chk-label {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--muted);
       cursor: pointer;
       user-select: none;
@@ -401,13 +637,13 @@
     .log-pre {
       margin: 10px 0 0 0;
       padding: 12px;
-      background: #070a10;
+      background: #060910;
       border: 1px solid var(--border);
       border-radius: 10px;
       color: #cbd5e1;
       font-family: Consolas, "Cascadia Mono", monospace;
       font-size: 12px;
-      line-height: 1.45;
+      line-height: 1.5;
       max-height: 260px;
       overflow: auto;
       white-space: pre-wrap;
@@ -422,12 +658,12 @@
       margin-bottom: 12px;
     }
     .tab-btn {
-      background: var(--panel-2);
+      background: var(--surface-2);
       color: var(--muted);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 7px 14px;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
     }
@@ -439,7 +675,7 @@
     .tab-pane { display: none; }
     .tab-pane.active { display: block; }
     .sub-box {
-      background: rgba(25,34,51,0.55);
+      background: rgba(21, 31, 48, 0.55);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px;
@@ -455,24 +691,337 @@
       justify-content: space-between;
       gap: 8px;
     }
+
+    /* Vysor-style two-mode mirroring + draggable floating mini icon pill */
+    body.mirroring-active {
+      overflow: hidden;
+    }
+    body.mirroring-active header,
+    body.mirroring-active .stage-bar,
+    body.mirroring-active .stage-dock {
+      display: none !important;
+    }
+    body.mirroring-active .banner-wrap {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 520px;
+      z-index: 48;
+      pointer-events: none;
+    }
+    body.mirroring-active .banner-wrap .alert {
+      pointer-events: auto;
+      margin-top: 0;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    }
+    body.mirroring-active main {
+      padding: 0;
+      max-width: none;
+      height: 100vh;
+      grid-template-columns: 1fr !important;
+      gap: 0;
+    }
+    body.mirroring-active .stage-wrap {
+      border: none;
+      border-radius: 0;
+      min-height: 100vh;
+      height: 100vh;
+      box-shadow: none;
+    }
+    body.mirroring-active .stage {
+      padding: 46px 10px 10px 10px;
+      height: 100vh;
+    }
+    body.mirroring-active canvas {
+      max-width: none;
+      max-height: none;
+    }
+    .split-handle {
+      display: none;
+    }
+    .split-handle::after {
+      content: "";
+      width: 2px;
+      height: 52px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.32);
+      transition: background 0.15s, height 0.15s, width 0.15s;
+    }
+    .split-handle:hover::after,
+    .split-handle.dragging::after {
+      background: #3b82f6;
+      height: 80px;
+      width: 3px;
+    }
+    @media (min-width: 960px) {
+      body.mirroring-active.logs-open {
+        display: grid;
+        grid-template-columns: var(--split-left, 480px) 10px 1fr;
+        height: 100vh;
+        overflow: hidden;
+      }
+      body.mirroring-active.logs-open .split-handle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: col-resize;
+        background: transparent;
+        user-select: none;
+        touch-action: none;
+      }
+      body.mirroring-active.logs-open .log-section.open .card {
+        height: calc(100vh - 28px);
+        display: flex;
+        flex-direction: column;
+      }
+      body.mirroring-active.logs-open .log-section.open {
+        position: static;
+        height: 100vh;
+        max-height: 100vh;
+        margin: 0;
+        padding: 14px 14px 14px 4px;
+        max-width: none;
+        overflow: hidden;
+        box-shadow: none;
+      }
+      body.mirroring-active.logs-open .tab-pane.active {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+      }
+      body.mirroring-active.logs-open .log-pre {
+        flex: 1;
+        min-height: 180px;
+        max-height: none;
+      }
+      body.mirroring-active.logs-open .floating-pill {
+        left: calc(var(--split-left, 480px) / 2);
+      }
+      body.mirroring-active main.drawer-open {
+        grid-template-columns: 328px 1fr !important;
+      }
+      body.mirroring-active main.drawer-open .sidebar {
+        position: static;
+        height: 100vh;
+        width: auto;
+        max-width: none;
+        padding: 52px 10px 12px 12px;
+        border-radius: 0;
+        border: none;
+        border-right: 1px solid var(--border);
+        background: rgba(11, 17, 29, 0.96);
+        box-shadow: none;
+        overflow-y: auto;
+      }
+    }
+    @media (max-width: 959px) {
+      body.mirroring-active.logs-open {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        overflow: hidden;
+      }
+      body.mirroring-active.logs-open main,
+      body.mirroring-active.logs-open .stage-wrap,
+      body.mirroring-active.logs-open .stage {
+        min-height: 0;
+        height: 54vh;
+      }
+      body.mirroring-active.logs-open canvas {
+        max-height: calc(54vh - 64px);
+      }
+      body.mirroring-active.logs-open .log-section.open {
+        position: static;
+        height: 46vh;
+        max-height: 46vh;
+        margin: 0;
+        padding: 8px 10px;
+        overflow-y: auto;
+        border-top: 1px solid var(--border-strong);
+        background: var(--bg);
+      }
+      body.mirroring-active main.drawer-open .sidebar {
+        position: fixed;
+        top: 52px;
+        left: 10px;
+        bottom: 10px;
+        width: 320px;
+        max-width: calc(100vw - 20px);
+        z-index: 44;
+        overflow-y: auto;
+        padding: 6px;
+        border-radius: 14px;
+        background: rgba(7, 11, 18, 0.94);
+        backdrop-filter: blur(14px);
+        border: 1px solid var(--border-strong);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+      }
+    }
+
+    .floating-pill {
+      display: none;
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 7px;
+      border-radius: 999px;
+      background: rgba(15, 22, 35, 0.94);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.34);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+      opacity: 0.88;
+      transition: opacity 0.16s ease, border-color 0.16s ease;
+    }
+    body.mirroring-active .floating-pill {
+      display: inline-flex;
+    }
+    .floating-pill:hover,
+    .floating-pill.pill-active {
+      opacity: 1;
+      border-color: rgba(96, 165, 250, 0.55);
+    }
+    .pill-drag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 26px;
+      cursor: grab;
+      color: #94a3b8;
+      user-select: none;
+      touch-action: none;
+    }
+    .pill-drag:active { cursor: grabbing; color: #f1f5f9; }
+    .pill-sep {
+      width: 1px;
+      height: 16px;
+      background: rgba(148, 163, 184, 0.25);
+      margin: 0 3px;
+    }
+    .pill-slot {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .floating-pill button {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: 999px;
+      background: transparent;
+      border-color: transparent;
+      color: #e2e8f0;
+    }
+    .floating-pill button .btn-lbl {
+      display: none;
+    }
+    .floating-pill button:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: transparent;
+      color: #fff;
+    }
+    .floating-pill button.active {
+      background: rgba(59, 130, 246, 0.26);
+      color: #fff;
+    }
+    .floating-pill button.danger {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+    }
+    .floating-pill button.danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.36);
+      color: #fff;
+    }
+    .pill-pop {
+      display: none;
+      position: fixed;
+      z-index: 46;
+      min-width: 270px;
+      max-width: 340px;
+      padding: 12px;
+      border-radius: 13px;
+      background: rgba(15, 22, 35, 0.96);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 20px 54px rgba(0, 0, 0, 0.78);
+    }
+    .pill-pop.open { display: block; }
+    .pill-pop-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 8px 0;
+    }
+    .pill-pop .dock-paste {
+      min-width: 0;
+      max-width: none;
+    }
+    .pill-pop .dock-settings {
+      flex-direction: column;
+      align-items: stretch;
+      margin-top: 10px;
+    }
+    .pill-pop .dock-field {
+      justify-content: space-between;
+    }
+    .pill-pop .dock-field select {
+      width: 175px;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
+      <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="15" fill="#151f30"/>
+        <rect x="20" y="10" width="24" height="44" rx="5.5" fill="#070b12" stroke="#3b82f6" stroke-width="3.2"/>
+        <rect x="27" y="14" width="10" height="2.4" rx="1.2" fill="#3b82f6"/>
+        <circle cx="32" cy="48.5" r="2.2" fill="#3b82f6"/>
+      </svg>
       <h1>iPhone Yansıtıcı</h1>
-      <span class="badge" id="usbmuxBadge" title="iTunes usbmuxd yerel USB tüneli (VPN uyumlu)"><span class="dot"></span> iTunes Kontrol...</span>
+      <span class="badge" id="usbmuxBadge" title="iTunes usbmuxd yerel servisi"><span class="dot"></span> iTunes Kontrol...</span>
     </div>
 
     <div class="toolbar">
-      <select id="deviceSelect" style="min-width:190px; max-width:260px;"></select>
-      <button id="refreshBtn" title="Bağlı iPhone'ları tekrar tara">Yenile</button>
-      <button id="startBtn" class="primary">Başlat</button>
-      <button id="stopBtn" class="danger" disabled>Durdur</button>
+      <select id="deviceSelect" style="min-width:240px; max-width:340px;" aria-label="iPhone Cihazı"></select>
+      <button id="refreshBtn" class="icon-only" title="USB ve Wi-Fi'daki iPhone'ları tekrar tara" aria-label="Yenile">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+      <button id="startBtn" class="primary">
+        <svg class="ico" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+        Başlat
+      </button>
+      <button id="stopBtn" class="danger" title="Yansıtmayı Durdur" disabled>
+        <svg class="ico" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
+        <span class="btn-lbl">Durdur</span>
+      </button>
       <span class="sep"></span>
-      <button id="toggleToolsBtn" class="nav-toggle" type="button" title="Cihaz bilgisi, tanılama, kalite/FPS ve pano panelini aç/kapat">Araçlar</button>
-      <button id="toggleDevBtn" class="nav-toggle" type="button" title="Geliştirici Modu rehberini ve açma aracını göster">Geliştirici Modu</button>
-      <button id="toggleLogsBtn" class="nav-toggle" type="button" title="Shake Log, canlı cihaz logları ve çökme raporları panelini aç/kapat">Loglar</button>
+      <div class="nav-group">
+        <button id="rpOpenBtn" class="nav-toggle" type="button" title="USB veya iTunes sürücüsü olmadan Wi-Fi'dan 6 haneli kodla eşleştir">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          Wi-Fi
+        </button>
+        <button id="toggleToolsBtn" class="nav-toggle" type="button" title="Cihaz bilgisi ve bağlantı tanılama panelini aç/kapat">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          Cihaz
+        </button>
+        <button id="toggleDevBtn" class="nav-toggle" type="button" title="Geliştirici Modu rehberini ve açma aracını göster">
+          <svg class="ico" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          Geliştirici
+        </button>
+        <button id="toggleLogsBtn" class="nav-toggle" type="button" title="Shake Log, canlı cihaz logları ve çökme raporları panelini aç/kapat">
+          <svg class="ico" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Loglar
+        </button>
+      </div>
     </div>
   </header>
 
@@ -492,7 +1041,11 @@
             <span class="k">Model</span><span class="v" id="infoModel">-</span>
             <span class="k">iOS Sürümü</span><span class="v" id="infoIos">-</span>
             <span class="k">Geliştirici Modu</span><span class="v" id="infoDev">-</span>
+            <span class="k">Bağlantı</span><span class="v" id="infoConn">-</span>
             <span class="k">Durum</span><span class="v" id="infoStatus">-</span>
+          </div>
+          <div class="muted" id="touchHint" style="font-size:11.5px; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+            Yansıtma başladığında dokunma desteği otomatik kontrol edilir.
           </div>
           <div style="display:flex; gap:8px; margin-top:10px;">
             <button id="diagBtn" style="flex:1;">Bağlantı Tanıla</button>
@@ -525,77 +1078,172 @@
           </ol>
         </div>
       </details>
-
-      <details class="acc-card" id="accSettings">
-        <summary>
-          <span class="acc-title">Görüntü Ayarları</span>
-        </summary>
-        <div class="acc-body">
-          <div class="field-group">
-            <label for="qualitySelect">Çözünürlük / Performans</label>
-            <select id="qualitySelect" title="Görüntü Kalitesi / Performans">
-              <option value="540">Ultra Hafif (540p — Zayıf PC)</option>
-              <option value="720" selected>Hızlı (720p — Önerilen)</option>
-              <option value="1080">Yüksek (1080p)</option>
-              <option value="0">Orijinal (Tam Çözünürlük)</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label for="fpsLimitSelect">FPS Sınırı</label>
-            <select id="fpsLimitSelect" title="FPS Sınırı">
-              <option value="0" selected>FPS: Sınırsız</option>
-              <option value="12">FPS: En fazla 12</option>
-              <option value="8">FPS: En fazla 8</option>
-              <option value="5">FPS: 5 (Düşük CPU)</option>
-            </select>
-          </div>
-        </div>
-      </details>
-
-      <details class="acc-card" id="accPaste">
-        <summary>
-          <span class="acc-title">Kontrol ve Pano</span>
-        </summary>
-        <div class="acc-body">
-          <p class="muted" id="touchHint" style="margin:0;">
-            Yansıtma başladığında USB dokunma desteği otomatik kontrol edilir.
-          </p>
-          <div class="paste-row">
-            <input id="pasteInput" type="text" placeholder="Telefona gönderilecek metin..." />
-            <button id="pasteBtn" disabled>Gönder</button>
-          </div>
-        </div>
-      </details>
     </aside>
 
     <section class="stage-wrap" id="stageWrap">
-      <div class="stage-bar">
-        <div class="stats">
+      <div class="stage-bar" id="stageBarHome">
+        <div class="stats" id="stageStatsBox">
           <span class="badge" id="stateBadge">Bekleniyor</span>
+          <span class="badge" id="streamBadge" style="display:none;">-</span>
+          <span class="badge" id="touchBadge">Kontrol: Bekleniyor</span>
           <span class="badge" id="resBadge">0 × 0</span>
           <span class="badge" id="fpsBadge">0.0 FPS</span>
           <span class="badge" id="latBadge">0 ms</span>
-          <span class="badge" id="touchBadge">Kontrol: Bekleniyor</span>
         </div>
-        <div class="toolbar">
-          <button id="snapBtn" title="Sıkıştırılmış JPEG olarak indirir" disabled>İndir (.jpg)</button>
-          <button id="copySnapBtn" title="Ekran görüntüsünü doğrudan panoya kopyalar (Ctrl+V)" disabled>Kopyala</button>
-          <button id="rotateBtn">90° Döndür</button>
-          <button id="fullBtn">Tam Ekran</button>
+        <div class="stage-actions" id="stageActionsHome">
+          <button id="refreshKeyBtn" title="Görüntüyü Tazele (taze anahtar kare iste)" disabled>
+            <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span class="btn-lbl">Tazele</span>
+          </button>
+          <button id="copySnapBtn" title="Ekran görüntüsünü panoya kopyala (Ctrl+V)" disabled>
+            <svg class="ico" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span class="btn-lbl">Kopyala</span>
+          </button>
+          <button id="snapBtn" title="Ekran görüntüsünü JPEG olarak indir" disabled>
+            <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="btn-lbl">İndir</span>
+          </button>
+          <button id="rotateBtn" title="Ekranı 90° döndür">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span class="btn-lbl">Döndür</span>
+          </button>
+          <button id="fullBtn" title="Tam ekran modu">
+            <svg class="ico" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            <span class="btn-lbl">Tam Ekran</span>
+          </button>
         </div>
       </div>
 
       <div class="stage">
-        <canvas id="screenCanvas" width="390" height="844"></canvas>
+        <div class="phone-frame empty" id="phoneFrame">
+          <canvas id="screenCanvas" width="390" height="844"></canvas>
+        </div>
         <div class="placeholder" id="placeholder">
-          <h3>USB Ekran Yansıtma Hazır</h3>
-          <p id="placeholderText">
-            iPhone'unuzu USB kablosuyla bağlayın, kilidi açın ve yukarıdan <b>Başlat</b> butonuna tıklayın.
+          <div class="placeholder-icon">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="2" width="12" height="20" rx="2.5"/>
+              <line x1="10" y1="5" x2="14" y2="5"/>
+              <line x1="12" y1="18" x2="12.01" y2="18"/>
+            </svg>
+          </div>
+          <h3>iPhone Ekran Yansıtma Hazır</h3>
+          <p id="placeholderText" class="muted" style="margin:0;">
+            Telefonunuzu <b>USB kablosuyla</b> bağlayın veya aynı <b>Wi-Fi ağına</b> katılıp yukarıdan <b>Başlat</b>'a tıklayın.
           </p>
+          <div class="onboard-steps">
+            <span class="step-chip"><b>1</b>Bağla</span>
+            <span class="step-chip"><b>2</b>Güven</span>
+            <span class="step-chip"><b>3</b>Başlat</span>
+          </div>
+          <button id="placeholderRpBtn" type="button" style="pointer-events:auto;">
+            USB / iTunes Yoksa: Wi-Fi 6 Haneli Kodla Eşleştir
+          </button>
+        </div>
+      </div>
+
+      <div class="stage-dock" id="stageDockHome">
+        <div class="dock-paste" id="dockPasteBox">
+          <input id="pasteInput" type="text" placeholder="iPhone panosuna metin gönder..." />
+          <button id="pasteBtn" disabled>Gönder</button>
+        </div>
+        <div class="dock-settings" id="dockSettingsBox">
+          <label class="dock-field">
+            Kalite
+            <select id="qualitySelect" title="Görüntü Kalitesi / Performans">
+              <option value="540">540p (Hafif)</option>
+              <option value="720" selected>720p (Önerilen)</option>
+              <option value="1080">1080p (Yüksek)</option>
+              <option value="0">Orijinal</option>
+            </select>
+          </label>
+          <label class="dock-field">
+            FPS
+            <select id="fpsLimitSelect" title="FPS Sınırı">
+              <option value="0" selected>Sınırsız (60 FPS HEVC)</option>
+              <option value="60">60 FPS</option>
+              <option value="30">30 FPS</option>
+              <option value="15">15 FPS</option>
+              <option value="8">8 FPS (Düşük CPU)</option>
+            </select>
+          </label>
         </div>
       </div>
     </section>
   </main>
+
+  <div class="floating-pill" id="floatingPill" role="toolbar" aria-label="Yansıtma Araç Çubuğu">
+    <span class="pill-drag" id="pillDrag" title="Sürükle">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none"/></svg>
+    </span>
+    <span class="pill-slot" id="pillActionSlot"></span>
+    <span class="pill-sep"></span>
+    <button id="pillPasteBtn" type="button" title="iPhone Panosuna Metin Gönder">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+    </button>
+    <button id="pillSettingsBtn" type="button" title="Akış Bilgisi, Kalite ve FPS">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button id="pillToolsBtn" type="button" title="Cihaz Bilgisi &amp; Tanılama">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+    </button>
+    <button id="pillLogsBtn" type="button" title="Shake Log &amp; Cihaz Logları">
+      <svg class="ico" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+    </button>
+    <span class="pill-sep"></span>
+    <span class="pill-slot" id="pillStopSlot"></span>
+  </div>
+
+  <div class="pill-pop" id="popPaste">
+    <div class="pill-pop-title">iPhone Panosu</div>
+    <div id="popPasteSlot"></div>
+  </div>
+
+  <div class="pill-pop" id="popSettings">
+    <div class="pill-pop-title">Akış &amp; Kalite</div>
+    <div id="popStatsSlot"></div>
+    <div id="popSettingsSlot"></div>
+  </div>
+
+  <div class="modal-backdrop" id="rpModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Wi-Fi RemotePairing (USB &amp; Sürücüsüz Eşleştirme)</h2>
+        <button id="rpCloseBtn" type="button" style="padding:5px 11px; font-size:12px;">Kapat</button>
+      </div>
+      <p class="muted" style="margin:0 0 10px 0;">
+        Şirket PC'sinde Apple USB sürücüsü (<code>usbaapl64.sys</code>) yoksa bile iOS 17+ iPhone'ları aynı Wi-Fi ağında
+        6 haneli kodla eşleştirip ekran yansıtma, dokunma ve pano kontrolünü kullanabilirsiniz.
+      </p>
+      <div class="field-group">
+        <label for="rpHostInput">Telefonda Görünecek Bilgisayar Adı</label>
+        <input id="rpHostInput" type="text" placeholder="Örn: Windows-PC" />
+      </div>
+      <label class="chk-label" style="margin:8px 0 12px 0;">
+        <input type="checkbox" id="rpFreshChk" />
+        Yeni kimlikle eşleştir (telefon bu PC'yi zaten tanıyor ama bağlanamıyorsa işaretle)
+      </label>
+      <div style="display:flex; gap:8px;">
+        <button id="rpStartBtn" class="primary" style="flex:1;">Yayını Başlat</button>
+        <button id="rpStopBtn" class="danger" disabled>Durdur</button>
+      </div>
+      <div class="pin-box" id="rpPinBox">
+        <div style="font-size:12.5px; color:#bfdbfe;">iPhone'daki kod kutusuna bu 6 haneli kodu girin:</div>
+        <div class="pin-code" id="rpPinCode">000000</div>
+      </div>
+      <div id="rpStatusBox" class="alert" style="margin-top:10px;"></div>
+      <ol class="steps">
+        <li>Yukarıdan <b>Yayını Başlat</b>'a basın.</li>
+        <li>iPhone'da <b>Ayarlar → Gizlilik ve Güvenlik → Geliştirici Modu</b> (veya <b>Ayarlar → Geliştirici → Eşlenmiş Bilgisayarlar</b>) ekranını açın.</li>
+        <li>Bilgisayar adına dokunup eşleştirmeyi başlatın ve ekrandaki 6 haneli kodu girin.</li>
+      </ol>
+      <div style="margin-top:12px; border-top:1px solid var(--border); padding-top:10px;">
+        <div style="font-size:12.5px; color:var(--muted); font-weight:600;">Kayıtlı Wi-Fi RemotePairing Cihazları</div>
+        <div id="rpRecordsList" class="muted" style="margin-top:4px;">Henüz kayıt yok.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="split-handle" id="splitHandle" title="Sürükleyerek telefon / log genişliğini ayarla"></div>
 
   <section class="log-section" id="logsSection">
     <div class="card">
@@ -716,6 +1364,7 @@
     const fpsLimitSelect = document.getElementById("fpsLimitSelect");
     const pasteInput = document.getElementById("pasteInput");
     const pasteBtn = document.getElementById("pasteBtn");
+    const refreshKeyBtn = document.getElementById("refreshKeyBtn");
 
     const logStartBtn = document.getElementById("logStartBtn");
     const logStopBtn = document.getElementById("logStopBtn");
@@ -761,14 +1410,30 @@
     const infoModel = document.getElementById("infoModel");
     const infoIos = document.getElementById("infoIos");
     const infoDev = document.getElementById("infoDev");
+    const infoConn = document.getElementById("infoConn");
     const infoStatus = document.getElementById("infoStatus");
     const touchHint = document.getElementById("touchHint");
 
     const stateBadge = document.getElementById("stateBadge");
+    const streamBadge = document.getElementById("streamBadge");
     const resBadge = document.getElementById("resBadge");
     const fpsBadge = document.getElementById("fpsBadge");
     const latBadge = document.getElementById("latBadge");
     const touchBadge = document.getElementById("touchBadge");
+    const phoneFrame = document.getElementById("phoneFrame");
+
+    const rpModal = document.getElementById("rpModal");
+    const rpOpenBtn = document.getElementById("rpOpenBtn");
+    const placeholderRpBtn = document.getElementById("placeholderRpBtn");
+    const rpCloseBtn = document.getElementById("rpCloseBtn");
+    const rpHostInput = document.getElementById("rpHostInput");
+    const rpFreshChk = document.getElementById("rpFreshChk");
+    const rpStartBtn = document.getElementById("rpStartBtn");
+    const rpStopBtn = document.getElementById("rpStopBtn");
+    const rpPinBox = document.getElementById("rpPinBox");
+    const rpPinCode = document.getElementById("rpPinCode");
+    const rpStatusBox = document.getElementById("rpStatusBox");
+    const rpRecordsList = document.getElementById("rpRecordsList");
 
     const stageWrap = document.getElementById("stageWrap");
     const mainEl = document.getElementById("mainLayout");
@@ -779,26 +1444,27 @@
     const closeLogsBtn = document.getElementById("closeLogsBtn");
     const logsSection = document.getElementById("logsSection");
     const accDevice = document.getElementById("accDevice");
-    const accSettings = document.getElementById("accSettings");
-    const accPaste = document.getElementById("accPaste");
     const canvas = document.getElementById("screenCanvas");
-    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true }) || canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
     const placeholder = document.getElementById("placeholder");
     const placeholderText = document.getElementById("placeholderText");
 
     let devices = [];
     let rotationDeg = 0;
     let lastFullPngBuf = null;
+    let lastImgMime = "image/png";
     let lastBitmap = null;
     let pendingFrameBuf = null;
     let decodingFrame = false;
     let drawScheduled = false;
+    let hasActiveScreen = false;
     let touchAvailable = false;
     let pointerDown = false;
     let ws = null;
     let sessionState = "idle";
     let logRunning = false;
     let logPollTimer = null;
+    let rpPollTimer = null;
     let shakeFiles = [];
     let hasClipboardData = false;
     let lastClipboardPreview = "";
@@ -807,32 +1473,72 @@
     let wsReconnectTimer = null;
     let devicePollTimer = null;
 
+    let hevcDecoder = null;
+    let hevcCodecKey = "";
+    let hevcConfigObj = null;
+    let hevcExpectedW = 0;
+    let hevcExpectedH = 0;
+    let hevcTimestamp = 0;
+    let hevcBadAspectCount = 0;
+    let hevcKeyRetryTimer = null;
+    let hevcKeyRetryCount = 0;
+    let hevcModeActive = false;
+    let hevcDisabledForSession = false;
+    let needsHevcKey = true;
+    let hevcErrCount = 0;
+    let pendingVideoFrame = null;
+    let videoRafScheduled = false;
+    let hevcFrameCount = 0;
+    let hevcLastFrameAt = 0;
+    let hevcStallPliAt = 0;
+    let hevcFpsLastCount = 0;
+    let hevcFpsLastT = performance.now();
+    let hevcMeasuredFps = 0;
+    let hevcCropW = 0;
+    let hevcCropH = 0;
+    let hevcCropHits = 0;
+    let hevcCropSampleCounter = 0;
+    let hevcCollapseSince = 0;
+    let hevcCollapsePliAt = 0;
+    let hevcDetCanvas = null;
+    let hevcDetCtx = null;
+    let lastHevcBitmap = null;
+    let lastHevcSnapAt = 0;
+    let lastForceRepaintKeyAt = 0;
+    let hevcConfigPendingKey = "";
+    let hiddenSinceAt = 0;
+
     const MAX_SCREENSHOT_BYTES = 2750000;
 
     function setToolsDrawer(open) {
       mainEl.classList.toggle("drawer-open", !!open);
       toggleToolsBtn.classList.toggle("active", !!open);
+      const pt = document.getElementById("pillToolsBtn");
+      if (pt) pt.classList.toggle("active", !!open);
+      requestAnimationFrame(fitCanvasToStage);
     }
 
     function openDevModePanel() {
       const isDrawerOpen = mainEl.classList.contains("drawer-open");
-      if (isDrawerOpen && devCard.open && !accDevice.open && !accSettings.open && !accPaste.open) {
+      if (isDrawerOpen && devCard.open && !accDevice.open) {
         setToolsDrawer(false);
         return;
       }
       setToolsDrawer(true);
       accDevice.open = false;
-      accSettings.open = false;
-      accPaste.open = false;
       devCard.open = true;
     }
 
     function setLogsOpen(open) {
       logsSection.classList.toggle("open", !!open);
+      document.body.classList.toggle("logs-open", !!open);
       toggleLogsBtn.classList.toggle("active", !!open);
-      if (open) {
+      const pl = document.getElementById("pillLogsBtn");
+      if (pl) pl.classList.toggle("active", !!open);
+      if (open && !document.body.classList.contains("mirroring-active")) {
         logsSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
+      requestAnimationFrame(fitCanvasToStage);
     }
 
     toggleToolsBtn.addEventListener("click", () => {
@@ -849,7 +1555,7 @@
       qualitySelect.value = savedQuality;
     }
     const savedFps = localStorage.getItem("usbmuxMirror.maxFps");
-    if (savedFps !== null && ["0", "12", "8", "5"].includes(savedFps)) {
+    if (savedFps !== null && ["0", "60", "30", "15", "8"].includes(savedFps)) {
       fpsLimitSelect.value = savedFps;
     }
 
@@ -875,7 +1581,8 @@
         infoModel.textContent = "-";
         infoIos.textContent = "-";
         infoDev.textContent = "-";
-        infoStatus.textContent = "USB cihazı bulunamadı";
+        infoConn.textContent = "-";
+        infoStatus.textContent = "Cihaz bulunamadı";
         devCard.classList.remove("ready");
         devPill.className = "badge warn";
         devPill.textContent = "Cihaz Bekleniyor";
@@ -895,6 +1602,15 @@
       infoName.textContent = d.name || "-";
       infoModel.textContent = d.productType || "-";
       infoIos.textContent = d.productVersion || "-";
+      if (d.connectionType === "wifi") {
+        infoConn.textContent = "Wi-Fi (aynı ağ)";
+      } else if (d.wifiAvailable) {
+        infoConn.textContent = "USB (Wi-Fi da hazır)";
+      } else if (d.wifiSyncEnabled === true) {
+        infoConn.textContent = "USB (kablo çıkınca Wi-Fi ile devam eder)";
+      } else {
+        infoConn.textContent = "USB";
+      }
       infoStatus.textContent = d.statusMessage || "-";
       if (d.developerMode === true) {
         infoDev.textContent = "Açık";
@@ -939,13 +1655,20 @@
       shakeScanBtn.disabled = false;
     }
 
+    let refreshInFlight = false;
     async function refreshDevices() {
+      if (refreshInFlight) return;
+      refreshInFlight = true;
       try {
         const res = await fetch("/api/devices");
         const data = await res.json();
+        devices = data.devices || [];
         if (data.usbmuxReady) {
           usbmuxBadge.className = "badge ok";
           usbmuxBadge.innerHTML = '<span class="dot"></span> iTunes Hazır';
+        } else if (devices.length > 0) {
+          usbmuxBadge.className = "badge ok";
+          usbmuxBadge.innerHTML = '<span class="dot"></span> Wi-Fi Hazır (iTunes Yok)';
         } else {
           usbmuxBadge.className = "badge err";
           usbmuxBadge.innerHTML = '<span class="dot"></span> iTunes Yok';
@@ -954,8 +1677,7 @@
           showBanner("err", data.error);
         }
         const prev = deviceSelect.value;
-        devices = data.devices || [];
-        const hasIssue = !data.usbmuxReady || (devices.length === 0 && !!data.diagnosticHint);
+        const hasIssue = (devices.length === 0) && (!data.usbmuxReady || !!data.diagnosticHint);
         toggleToolsBtn.classList.toggle("has-alert", hasIssue);
         deviceSelect.innerHTML = "";
         if (devices.length === 0) {
@@ -974,7 +1696,8 @@
             const opt = document.createElement("option");
             opt.value = d.udid;
             const ver = d.productVersion ? ` (iOS ${d.productVersion})` : "";
-            opt.textContent = `${d.name}${ver}`;
+            const conn = d.connectionType === "wifi" ? " [Wi-Fi]" : (d.wifiAvailable ? " [USB + Wi-Fi]" : " [USB]");
+            opt.textContent = `${d.name}${ver}${conn}`;
             deviceSelect.appendChild(opt);
           }
           if (devices.some(d => d.udid === prev)) {
@@ -987,17 +1710,35 @@
         updateDeviceCard();
       } catch (err) {
         showBanner("err", "Yerel sunucu ile iletişim kurulamadı: " + err);
+      } finally {
+        refreshInFlight = false;
       }
     }
 
-    function renderBitmapNow() {
-      drawScheduled = false;
-      if (!lastBitmap) return;
-      const iw = lastBitmap.width;
-      const ih = lastBitmap.height;
+    function fitCanvasToStage() {
+      const stageEl = stageWrap ? stageWrap.querySelector(".stage") : document.querySelector(".stage");
+      if (!hasActiveScreen || !canvas || !stageEl || !canvas.width || !canvas.height) {
+        if (canvas) { canvas.style.width = ""; canvas.style.height = ""; }
+        return;
+      }
+      const cs = getComputedStyle(stageEl);
+      const padL = parseFloat(cs.paddingLeft) || 0;
+      const padR = parseFloat(cs.paddingRight) || 0;
+      const padT = parseFloat(cs.paddingTop) || 0;
+      const padB = parseFloat(cs.paddingBottom) || 0;
+      const availW = stageEl.clientWidth - padL - padR - 20;
+      const availH = stageEl.clientHeight - padT - padB - 20;
+      if (availW < 60 || availH < 60) return;
+      const scale = Math.min(availW / canvas.width, availH / canvas.height);
+      canvas.style.width = `${Math.max(120, Math.floor(canvas.width * scale))}px`;
+      canvas.style.height = `${Math.max(120, Math.floor(canvas.height * scale))}px`;
+    }
+
+    function drawSourceToCanvas(src, iw, ih, cropW = 0, cropH = 0) {
       const rotated = rotationDeg === 90 || rotationDeg === 270;
       const cw = rotated ? ih : iw;
       const ch = rotated ? iw : ih;
+      const dimChanged = canvas.width !== cw || canvas.height !== ch || !hasActiveScreen;
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
         canvas.height = ch;
@@ -1005,11 +1746,46 @@
       ctx.save();
       ctx.translate(cw / 2, ch / 2);
       ctx.rotate((rotationDeg * Math.PI) / 180);
-      ctx.drawImage(lastBitmap, -iw / 2, -ih / 2);
+      if (cropW > 0 && cropH > 0) {
+        ctx.drawImage(src, 0, 0, cropW, cropH, -iw / 2, -ih / 2, iw, ih);
+      } else {
+        ctx.drawImage(src, -iw / 2, -ih / 2);
+      }
       ctx.restore();
+      hasActiveScreen = true;
+      phoneFrame.classList.remove("empty");
       placeholder.style.display = "none";
       snapBtn.disabled = false;
       copySnapBtn.disabled = false;
+      if (dimChanged) {
+        fitCanvasToStage();
+      }
+    }
+
+    function renderBitmapNow() {
+      drawScheduled = false;
+      if (!lastBitmap) return;
+      if (hevcModeActive && !needsHevcKey && hevcLastFrameAt && performance.now() - hevcLastFrameAt < 700) return;
+      drawSourceToCanvas(lastBitmap, lastBitmap.width, lastBitmap.height);
+    }
+
+    function forceRepaint(reason) {
+      if (hevcModeActive && lastHevcBitmap) {
+        if (canvas.width > 0 && canvas.height > 0) {
+          ctx.drawImage(lastHevcBitmap, 0, 0, canvas.width, canvas.height);
+        }
+      } else if (lastBitmap) {
+        renderBitmap();
+      }
+      if (hevcModeActive && ws && ws.readyState === WebSocket.OPEN) {
+        const now = performance.now();
+        const wantKey =
+          reason === "visibility" && hiddenSinceAt > 0 && now - hiddenSinceAt > 1800;
+        if (wantKey && now - lastForceRepaintKeyAt >= 1500) {
+          lastForceRepaintKeyAt = now;
+          ws.send(JSON.stringify({ type: "keyframe" }));
+        }
+      }
     }
 
     function renderBitmap() {
@@ -1019,18 +1795,337 @@
       }
     }
 
-    async function decodeFrameBlob(blob) {
-      const targetHeight = parseInt(qualitySelect.value, 10) || 0;
-      if (targetHeight > 0) {
-        try {
-          return await createImageBitmap(blob, {
-            resizeHeight: targetHeight,
-            resizeQuality: targetHeight <= 720 ? "low" : "medium",
-          });
-        } catch (_) {
-          return await createImageBitmap(blob);
+    function clearHevcKeyRetry() {
+      if (hevcKeyRetryTimer) {
+        clearInterval(hevcKeyRetryTimer);
+        hevcKeyRetryTimer = null;
+      }
+      hevcKeyRetryCount = 0;
+    }
+
+    function startHevcKeyRetry() {
+      clearHevcKeyRetry();
+      hevcKeyRetryTimer = setInterval(() => {
+        if (!hevcModeActive || !needsHevcKey) {
+          clearHevcKeyRetry();
+          return;
+        }
+        hevcKeyRetryCount++;
+        if (hevcKeyRetryCount >= 5) {
+          hevcDisabledForSession = true;
+          teardownHevcDecoder(true);
+          return;
+        }
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "keyframe" }));
+        }
+      }, 600);
+    }
+
+    refreshKeyBtn.addEventListener("click", () => {
+      if (hevcModeActive && ws && ws.readyState === WebSocket.OPEN) {
+        hevcCropW = 0;
+        hevcCropH = 0;
+        hevcCropHits = 0;
+        hevcCollapseSince = 0;
+        hevcCollapsePliAt = 0;
+        needsHevcKey = true;
+        ws.send(JSON.stringify({ type: "keyframe" }));
+        startHevcKeyRetry();
+      }
+    });
+
+    function detectHevcContentCrop(frame, fw, fh) {
+      if (fw < 64 || fh < 64) return null;
+      try {
+        const dh = 344;
+        const dw = Math.max(16, Math.round((dh * fw) / fh));
+        if (!hevcDetCanvas) {
+          hevcDetCanvas = document.createElement("canvas");
+        }
+        if (hevcDetCanvas.width !== dw || hevcDetCanvas.height !== dh) {
+          hevcDetCanvas.width = dw;
+          hevcDetCanvas.height = dh;
+          hevcDetCtx = null;
+        }
+        if (!hevcDetCtx) {
+          hevcDetCtx = hevcDetCanvas.getContext("2d", { willReadFrequently: true });
+        }
+        if (!hevcDetCtx) return null;
+        hevcDetCtx.drawImage(frame, 0, 0, dw, dh);
+        const d = hevcDetCtx.getImageData(0, 0, dw, dh).data;
+        const isFlatGray = (i) =>
+          Math.abs(d[i] - 128) < 4 &&
+          Math.abs(d[i + 1] - 128) < 4 &&
+          Math.abs(d[i + 2] - 128) < 4;
+
+        let rx = dw;
+        for (let x = dw - 1; x >= 1; x--) {
+          let gray = 0;
+          let tot = 0;
+          for (let y = 2; y < dh - 2; y += 2) {
+            tot++;
+            if (isFlatGray((y * dw + x) * 4)) gray++;
+          }
+          if (tot > 0 && gray / tot < 0.6) {
+            rx = x + 1;
+            break;
+          }
+          rx = x;
+        }
+
+        let by = dh;
+        for (let y = dh - 1; y >= 1; y--) {
+          let gray = 0;
+          let tot = 0;
+          for (let x = 2; x < dw - 2; x += 2) {
+            tot++;
+            if (isFlatGray((y * dw + x) * 4)) gray++;
+          }
+          if (tot > 0 && gray / tot < 0.6) {
+            by = y + 1;
+            break;
+          }
+          by = y;
+        }
+
+        const cw = Math.round((rx * fw) / dw);
+        const ch = Math.round((by * fh) / dh);
+        if (cw > fw * 0.2 && cw < fw * 0.92 && ch > fh * 0.2 && ch < fh * 0.92) {
+          const origRatio = fw / fh;
+          const cropRatio = cw / ch;
+          if (Math.abs(cropRatio - origRatio) < 0.25) {
+            return { cw, ch };
+          }
+        }
+        return null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function drawPendingVideoFrame() {
+      videoRafScheduled = false;
+      const frame = pendingVideoFrame;
+      pendingVideoFrame = null;
+      if (!frame) return;
+      try {
+        const iw = frame.displayWidth || frame.codedWidth || 0;
+        const ih = frame.displayHeight || frame.codedHeight || 0;
+        if (iw > 0 && ih > 0) {
+          if (hevcExpectedW > 0 && hevcExpectedH > 0) {
+            const expRatio = hevcExpectedW / hevcExpectedH;
+            const gotRatio = iw / ih;
+            if (Math.abs(gotRatio - expRatio) > 0.35) {
+              hevcBadAspectCount++;
+              if (hevcBadAspectCount >= 3) {
+                hevcDisabledForSession = true;
+                teardownHevcDecoder(true);
+              }
+              return;
+            }
+            hevcBadAspectCount = 0;
+          }
+          if ((hevcCropSampleCounter++ % 2 === 0) || hevcCropW > 0) {
+            const crop = detectHevcContentCrop(frame, iw, ih);
+            const now = performance.now();
+            if (crop) {
+              hevcCropHits++;
+              if (hevcCropHits >= 5) {
+                hevcCropW = crop.cw;
+                hevcCropH = crop.ch;
+                if (!hevcCollapseSince) hevcCollapseSince = now;
+                if (now - hevcCollapseSince > 1500 && now - hevcCollapsePliAt > 3000 && ws && ws.readyState === WebSocket.OPEN) {
+                  hevcCollapsePliAt = now;
+                  ws.send(JSON.stringify({ type: "keyframe" }));
+                }
+              }
+            } else {
+              hevcCropHits = 0;
+              hevcCropW = 0;
+              hevcCropH = 0;
+              hevcCollapseSince = 0;
+            }
+          }
+          drawSourceToCanvas(frame, iw, ih, hevcCropW, hevcCropH);
+          const nowSnap = performance.now();
+          if (nowSnap - lastHevcSnapAt > 250 && typeof createImageBitmap === "function") {
+            lastHevcSnapAt = nowSnap;
+            createImageBitmap(canvas).then((b) => {
+              if (lastHevcBitmap) {
+                try { lastHevcBitmap.close(); } catch (_) {}
+              }
+              lastHevcBitmap = b;
+            }).catch(() => {});
+          }
+          resBadge.textContent = `${iw} × ${ih}`;
+        }
+      } finally {
+        try { frame.close(); } catch (_) {}
+      }
+    }
+
+    setInterval(() => {
+      if (!hevcModeActive) return;
+      const now = performance.now();
+      const dt = (now - hevcFpsLastT) / 1000;
+      const df = hevcFrameCount - hevcFpsLastCount;
+      hevcFpsLastT = now;
+      hevcFpsLastCount = hevcFrameCount;
+      if (dt > 0) {
+        hevcMeasuredFps = df / dt;
+        fpsBadge.textContent = `${hevcMeasuredFps.toFixed(1)} FPS`;
+        fpsBadge.className = "badge " + (hevcMeasuredFps >= 20 ? "ok" : hevcMeasuredFps >= 8 ? "warn" : "");
+      }
+      if (hevcModeActive && sessionState === "running" && hevcFrameCount > 0 && !needsHevcKey && (now - hevcLastFrameAt) > 2500 && (now - hevcStallPliAt) > 3000) {
+        hevcStallPliAt = now;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "keyframe" }));
         }
       }
+    }, 900);
+
+    function teardownHevcDecoder(notifyServer) {
+      clearHevcKeyRetry();
+      if (pendingVideoFrame) {
+        try { pendingVideoFrame.close(); } catch (_) {}
+        pendingVideoFrame = null;
+      }
+      if (hevcDecoder) {
+        try { hevcDecoder.close(); } catch (_) {}
+        hevcDecoder = null;
+      }
+      hevcCodecKey = "";
+      hevcConfigPendingKey = "";
+      hevcConfigObj = null;
+      hevcExpectedW = 0;
+      hevcExpectedH = 0;
+      hevcBadAspectCount = 0;
+      if (lastHevcBitmap) {
+        try { lastHevcBitmap.close(); } catch (_) {}
+        lastHevcBitmap = null;
+      }
+      lastHevcSnapAt = 0;
+      hevcCropW = 0;
+      hevcCropH = 0;
+      hevcCropHits = 0;
+      hevcCropSampleCounter = 0;
+      hevcCollapseSince = 0;
+      hevcCollapsePliAt = 0;
+      hevcLastFrameAt = 0;
+      hevcStallPliAt = 0;
+      hevcModeActive = false;
+      needsHevcKey = true;
+      refreshKeyBtn.disabled = !(sessionState === "running" && hevcModeActive);
+      if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "videoMode", mode: "image" }));
+      }
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function buildHevcDecoder() {
+      return new VideoDecoder({
+        output: (frame) => {
+          hevcLastFrameAt = performance.now();
+          hevcErrCount = 0;
+          if (pendingVideoFrame) {
+            try { pendingVideoFrame.close(); } catch (_) {}
+          }
+          pendingVideoFrame = frame;
+          hevcFrameCount++;
+          if (!videoRafScheduled) {
+            videoRafScheduled = true;
+            requestAnimationFrame(drawPendingVideoFrame);
+          }
+        },
+        error: () => {
+          hevcErrCount++;
+          needsHevcKey = true;
+          if (hevcErrCount >= 4 || !hevcConfigObj) {
+            hevcDisabledForSession = true;
+            teardownHevcDecoder(true);
+            return;
+          }
+          try {
+            if (hevcDecoder) {
+              try { hevcDecoder.close(); } catch (_) {}
+            }
+            hevcDecoder = buildHevcDecoder();
+            hevcDecoder.configure(hevcConfigObj);
+          } catch (_) {
+            hevcDisabledForSession = true;
+            teardownHevcDecoder(true);
+            return;
+          }
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "keyframe" }));
+          }
+          startHevcKeyRetry();
+        },
+      });
+    }
+
+    async function ensureHevcDecoder(videoCodec) {
+      if (!videoCodec || !videoCodec.codec || !videoCodec.description || hevcDisabledForSession) return;
+      if (typeof VideoDecoder === "undefined" || typeof EncodedVideoChunk === "undefined") return;
+      const cw = Number(videoCodec.codedWidth || 0);
+      const ch = Number(videoCodec.codedHeight || 0);
+      const key = `${videoCodec.codec}|${cw}x${ch}|${videoCodec.description}`;
+      if (hevcConfigPendingKey === key) return;
+      if (hevcDecoder && hevcCodecKey === key && hevcDecoder.state !== "closed") {
+        if (!hevcModeActive && ws && ws.readyState === WebSocket.OPEN) {
+          hevcModeActive = true;
+          needsHevcKey = true;
+          ws.send(JSON.stringify({ type: "videoMode", mode: "hevc" }));
+          startHevcKeyRetry();
+        }
+        return;
+      }
+      hevcConfigPendingKey = key;
+      const descBytes = base64ToBytes(videoCodec.description);
+      const cfg = { codec: videoCodec.codec, description: descBytes, optimizeForLatency: true };
+      if (cw > 0 && ch > 0) {
+        cfg.codedWidth = cw;
+        cfg.codedHeight = ch;
+      }
+      let sup = null;
+      try {
+        sup = await VideoDecoder.isConfigSupported(cfg);
+      } catch (_) {
+        if (hevcConfigPendingKey === key) hevcConfigPendingKey = "";
+        return;
+      }
+      if (hevcConfigPendingKey !== key) return;
+      if (!sup || !sup.supported) {
+        hevcConfigPendingKey = "";
+        return;
+      }
+
+      teardownHevcDecoder(false);
+      hevcErrCount = 0;
+      needsHevcKey = true;
+      hevcCodecKey = key;
+      hevcConfigObj = cfg;
+      hevcExpectedW = cw;
+      hevcExpectedH = ch;
+      hevcTimestamp = 0;
+      hevcBadAspectCount = 0;
+      hevcDecoder = buildHevcDecoder();
+      hevcDecoder.configure(cfg);
+      hevcModeActive = true;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "videoMode", mode: "hevc" }));
+      }
+      startHevcKeyRetry();
+    }
+
+    async function decodeFrameBlob(blob) {
       return await createImageBitmap(blob);
     }
 
@@ -1043,7 +2138,7 @@
           pendingFrameBuf = null;
           lastFullPngBuf = buf;
           try {
-            const blob = new Blob([buf], { type: "image/png" });
+            const blob = new Blob([buf], { type: lastImgMime });
             const bmp = await decodeFrameBlob(blob);
             if (lastBitmap) lastBitmap.close();
             lastBitmap = bmp;
@@ -1059,10 +2154,25 @@
     }
 
     function applySessionStatus(st) {
+      const prevState = sessionState;
       sessionState = st.state || "idle";
+      if (sessionState === "starting" && prevState !== "starting") {
+        hevcDisabledForSession = false;
+        teardownHevcDecoder(false);
+      }
+      if (sessionState === "idle" || sessionState === "error") {
+        setMirroringUiMode(false);
+        teardownHevcDecoder(false);
+        streamBadge.style.display = "none";
+        if (sessionState === "idle") {
+          fpsBadge.className = "badge";
+        }
+      }
+
       const busy = sessionState === "starting" || sessionState === "running";
       startBtn.disabled = busy || !selectedDevice();
       stopBtn.disabled = !busy;
+      refreshKeyBtn.disabled = !(sessionState === "running" && hevcModeActive);
 
       stateBadge.textContent = st.statusText || "Bekleniyor";
       stateBadge.className = "badge " + (
@@ -1071,20 +2181,43 @@
         sessionState === "starting" ? "warn" : ""
       );
 
-      if (st.width && st.height) {
+      if (st.width && st.height && !hevcModeActive) {
         resBadge.textContent = `${st.width} × ${st.height}`;
       }
-      fpsBadge.textContent = `${(st.fps || 0).toFixed(1)} FPS`;
+      if (!hevcModeActive) {
+        const f = Number(st.fps || 0);
+        fpsBadge.textContent = `${f.toFixed(1)} FPS`;
+        fpsBadge.className = "badge " + (f >= 20 ? "ok" : f >= 8 ? "warn" : "");
+      }
       latBadge.textContent = `${Math.round(st.latencyMs || 0)} ms`;
 
+      if (sessionState === "running") {
+        setMirroringUiMode(true);
+        streamBadge.style.display = "inline-flex";
+        if (hevcModeActive) {
+          streamBadge.className = "badge ok";
+          streamBadge.textContent = "HEVC Akış";
+        } else if (st.streamMode === "jpeg") {
+          streamBadge.className = "badge";
+          streamBadge.textContent = "JPEG Akış";
+        } else {
+          streamBadge.className = "badge";
+          streamBadge.textContent = "PNG Akış";
+        }
+      }
+
       touchAvailable = !!st.touchAvailable;
-      touchBadge.textContent = touchAvailable ? "Kontrol: USB Dokunma Açık" : "Kontrol: Salt İzleme";
+      touchBadge.textContent = touchAvailable ? "Kontrol: Dokunma Açık" : "Kontrol: Salt İzleme";
       touchBadge.className = "badge " + (touchAvailable ? "ok" : "");
       canvas.style.cursor = touchAvailable ? "pointer" : "default";
       if (st.touchMessage) {
         touchHint.textContent = st.touchMessage;
       }
       pasteBtn.disabled = !st.clipboardAvailable;
+
+      if (sessionState === "running" && st.videoCodec) {
+        ensureHevcDecoder(st.videoCodec);
+      }
 
       if (st.error) {
         showBanner("err", st.error);
@@ -1097,16 +2230,17 @@
       }
     }
 
-    async function sendFpsConfig() {
+    async function sendStreamConfig() {
       const maxFps = parseInt(fpsLimitSelect.value, 10) || 0;
+      const targetHeight = parseInt(qualitySelect.value, 10) || 0;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "config", maxFps }));
+        ws.send(JSON.stringify({ type: "config", maxFps, targetHeight }));
       }
       try {
         await fetch("/api/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ maxFps }),
+          body: JSON.stringify({ maxFps, targetHeight }),
         });
       } catch (_) {}
     }
@@ -1116,7 +2250,11 @@
       ws = new WebSocket(`${proto}//${location.host}/ws`);
       ws.binaryType = "arraybuffer";
       ws.onopen = () => {
-        sendFpsConfig();
+        sendStreamConfig();
+        if (hevcModeActive && hevcDecoder && hevcDecoder.state === "configured") {
+          needsHevcKey = true;
+          ws.send(JSON.stringify({ type: "videoMode", mode: "hevc" }));
+        }
       };
       ws.onmessage = (ev) => {
         if (typeof ev.data === "string") {
@@ -1126,6 +2264,75 @@
           } catch (_) {}
           return;
         }
+        const bytes = new Uint8Array(ev.data);
+        if (bytes.length < 2) return;
+        const tag = bytes[0];
+        if (tag === 0x02 || tag === 0x03 || tag === 0x04) {
+          const isResetKey = tag === 0x04;
+          const isKey = tag === 0x02 || isResetKey;
+          if (isResetKey && hevcConfigObj) {
+            hevcCropW = 0;
+            hevcCropH = 0;
+            hevcCropHits = 0;
+            hevcCropSampleCounter = 0;
+            hevcCollapseSince = 0;
+            hevcCollapsePliAt = 0;
+            try { hevcDecoder.close(); } catch (_) {}
+            hevcDecoder = buildHevcDecoder();
+            hevcDecoder.configure(hevcConfigObj);
+            hevcTimestamp = 0;
+            needsHevcKey = false;
+            clearHevcKeyRetry();
+          } else {
+            if (!hevcDecoder || hevcDecoder.state !== "configured") return;
+            if (needsHevcKey) {
+              if (!isKey) return;
+              needsHevcKey = false;
+              clearHevcKeyRetry();
+            }
+          }
+          if (!isKey && hevcDecoder.decodeQueueSize > 16) {
+            needsHevcKey = true;
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "keyframe" }));
+            }
+            startHevcKeyRetry();
+            return;
+          }
+          try {
+            hevcTimestamp += 16666;
+            hevcDecoder.decode(new EncodedVideoChunk({
+              type: isKey ? "key" : "delta",
+              timestamp: hevcTimestamp,
+              data: bytes.subarray(1),
+            }));
+          } catch (_) {
+            needsHevcKey = true;
+            if (hevcConfigObj) {
+              hevcCropW = 0;
+              hevcCropH = 0;
+              hevcCropHits = 0;
+              hevcCropSampleCounter = 0;
+              hevcCollapseSince = 0;
+              hevcCollapsePliAt = 0;
+              try {
+                try { hevcDecoder.close(); } catch (_) {}
+                hevcDecoder = buildHevcDecoder();
+                hevcDecoder.configure(hevcConfigObj);
+              } catch (_) {
+                hevcDisabledForSession = true;
+                teardownHevcDecoder(true);
+                return;
+              }
+            }
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "keyframe" }));
+            }
+            startHevcKeyRetry();
+          }
+          return;
+        }
+        lastImgMime = tag === 0xFF ? "image/jpeg" : "image/png";
         pendingFrameBuf = ev.data;
         pumpDecode();
       };
@@ -1223,20 +2430,150 @@
 
     qualitySelect.addEventListener("change", () => {
       localStorage.setItem("usbmuxMirror.quality", qualitySelect.value);
-      if (lastFullPngBuf) {
-        pendingFrameBuf = lastFullPngBuf;
-        pumpDecode();
-      }
+      sendStreamConfig();
     });
 
     fpsLimitSelect.addEventListener("change", () => {
       localStorage.setItem("usbmuxMirror.maxFps", fpsLimitSelect.value);
-      sendFpsConfig();
+      sendStreamConfig();
     });
 
     rotateBtn.addEventListener("click", () => {
       rotationDeg = (rotationDeg + 90) % 360;
-      renderBitmap();
+      if (hevcModeActive) {
+        if (canvas.width > 0 && canvas.height > 0) {
+          const prevW = canvas.width;
+          const prevH = canvas.height;
+          canvas.width = prevH;
+          canvas.height = prevW;
+          if (lastHevcBitmap) {
+            ctx.save();
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.rotate(Math.PI / 2);
+            ctx.drawImage(lastHevcBitmap, -prevW / 2, -prevH / 2, prevW, prevH);
+            ctx.restore();
+          }
+          fitCanvasToStage();
+        }
+      } else if (lastBitmap) {
+        renderBitmap();
+      }
+    });
+
+    function applyRemotePairingStatus(st) {
+      if (!st) return;
+      if (!rpHostInput.value && st.hostName) {
+        rpHostInput.value = st.hostName;
+      }
+      const active = st.state === "advertising" || st.state === "pin_ready";
+      rpStartBtn.disabled = active;
+      rpStopBtn.disabled = !active;
+      if (st.state === "pin_ready" && st.pin) {
+        rpPinCode.textContent = String(st.pin);
+        rpPinBox.classList.add("show");
+      } else {
+        rpPinBox.classList.remove("show");
+      }
+      if (st.error) {
+        showAlertEl(rpStatusBox, "err", st.error);
+      } else if (st.state === "paired") {
+        showAlertEl(rpStatusBox, "ok", st.message || "Eşleştirme tamamlandı!");
+        refreshDevices();
+      } else if (active) {
+        showAlertEl(rpStatusBox, "info", st.message || "Yayın yapılıyor...");
+      } else if (st.message) {
+        showAlertEl(rpStatusBox, null, "");
+      }
+
+      const recs = st.records || [];
+      if (recs.length === 0) {
+        rpRecordsList.textContent = "Henüz kayıtlı Wi-Fi RemotePairing cihazı yok.";
+      } else {
+        rpRecordsList.innerHTML = "";
+        for (const r of recs) {
+          const row = document.createElement("div");
+          row.className = "rp-rec-item";
+          const txt = document.createElement("span");
+          txt.textContent = `${r.udid} (${r.mtime || "-"})`;
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "danger";
+          delBtn.style.padding = "4px 10px";
+          delBtn.style.fontSize = "12px";
+          delBtn.textContent = "Sil";
+          delBtn.addEventListener("click", async () => {
+            const res = await fetch("/api/remote-pairing/delete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ udid: r.udid }),
+            });
+            const d = await res.json();
+            showAlertEl(rpStatusBox, d.ok ? "ok" : "err", d.message || "");
+            pollRemotePairing();
+            refreshDevices();
+          });
+          row.appendChild(txt);
+          row.appendChild(delBtn);
+          rpRecordsList.appendChild(row);
+        }
+      }
+
+      if (active && rpModal.classList.contains("open")) {
+        if (!rpPollTimer) rpPollTimer = setInterval(pollRemotePairing, 1200);
+      } else if (rpPollTimer) {
+        clearInterval(rpPollTimer);
+        rpPollTimer = null;
+      }
+    }
+
+    async function pollRemotePairing() {
+      try {
+        const res = await fetch("/api/remote-pairing/status");
+        applyRemotePairingStatus(await res.json());
+      } catch (_) {}
+    }
+
+    function openRpModal() {
+      rpModal.classList.add("open");
+      pollRemotePairing();
+    }
+
+    function closeRpModal() {
+      rpModal.classList.remove("open");
+      if (rpPollTimer) {
+        clearInterval(rpPollTimer);
+        rpPollTimer = null;
+      }
+    }
+
+    rpOpenBtn.addEventListener("click", openRpModal);
+    placeholderRpBtn.addEventListener("click", openRpModal);
+    rpCloseBtn.addEventListener("click", closeRpModal);
+    rpModal.addEventListener("click", (ev) => {
+      if (ev.target === rpModal) closeRpModal();
+    });
+    rpStartBtn.addEventListener("click", async () => {
+      rpStartBtn.disabled = true;
+      try {
+        const res = await fetch("/api/remote-pairing/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hostName: rpHostInput.value.trim(),
+            fresh: !!rpFreshChk.checked,
+          }),
+        });
+        const data = await res.json();
+        if (data.status) applyRemotePairingStatus(data.status);
+      } catch (err) {
+        showAlertEl(rpStatusBox, "err", "Yayın başlatılamadı: " + err);
+        rpStartBtn.disabled = false;
+      }
+    });
+    rpStopBtn.addEventListener("click", async () => {
+      const res = await fetch("/api/remote-pairing/stop", { method: "POST" });
+      const data = await res.json();
+      if (data.status) applyRemotePairingStatus(data.status);
     });
 
     function formatBytes(bytes) {
@@ -1272,8 +2609,23 @@
       return new Promise((resolve) => c.toBlob(resolve, type, quality));
     }
 
-    function buildRotatedScreenshotCanvas(bmp, scale) {
-      const rotated = rotationDeg === 90 || rotationDeg === 270;
+    async function captureCurrentBitmap() {
+      if (hevcModeActive && hasActiveScreen && canvas.width > 0) {
+        return { bmp: await createImageBitmap(canvas), alreadyRotated: true };
+      }
+      if (lastFullPngBuf) {
+        const blob = new Blob([lastFullPngBuf], { type: lastImgMime });
+        return { bmp: await createImageBitmap(blob), alreadyRotated: false };
+      }
+      if (hasActiveScreen && canvas.width > 0) {
+        return { bmp: await createImageBitmap(canvas), alreadyRotated: true };
+      }
+      return null;
+    }
+
+    function buildSnapshotCanvas(bmp, scale, alreadyRotated) {
+      const rot = alreadyRotated ? 0 : rotationDeg;
+      const rotated = rot === 90 || rot === 270;
       const baseW = rotated ? bmp.height : bmp.width;
       const baseH = rotated ? bmp.width : bmp.height;
       const cw = Math.max(1, Math.round(baseW * scale));
@@ -1287,7 +2639,7 @@
       octx.imageSmoothingEnabled = true;
       octx.imageSmoothingQuality = "high";
       octx.translate(cw / 2, ch / 2);
-      octx.rotate((rotationDeg * Math.PI) / 180);
+      octx.rotate((rot * Math.PI) / 180);
       const drawW = Math.round(bmp.width * scale);
       const drawH = Math.round(bmp.height * scale);
       octx.drawImage(bmp, -drawW / 2, -drawH / 2, drawW, drawH);
@@ -1295,15 +2647,17 @@
     }
 
     async function saveCompressedScreenshot() {
-      if (!lastFullPngBuf) return;
+      if (!hasActiveScreen && !lastFullPngBuf) return;
       snapBtn.disabled = true;
       const origText = snapBtn.textContent;
       snapBtn.textContent = "Hazırlanıyor...";
       let bmp = null;
       try {
-        const pngBlob = new Blob([lastFullPngBuf], { type: "image/png" });
-        bmp = await createImageBitmap(pngBlob);
-        const rotated = rotationDeg === 90 || rotationDeg === 270;
+        const cap = await captureCurrentBitmap();
+        if (!cap) return;
+        bmp = cap.bmp;
+        const rot = cap.alreadyRotated ? 0 : rotationDeg;
+        const rotated = rot === 90 || rot === 270;
         const baseW = rotated ? bmp.height : bmp.width;
         const baseH = rotated ? bmp.width : bmp.height;
         const maxLongEdge = 1440;
@@ -1312,7 +2666,7 @@
         let outBlob = null;
         const qualities = [0.82, 0.72, 0.60, 0.48];
         for (let pass = 0; pass < 3; pass++) {
-          const off = buildRotatedScreenshotCanvas(bmp, scale);
+          const off = buildSnapshotCanvas(bmp, scale, cap.alreadyRotated);
           for (const q of qualities) {
             const candidate = await canvasToBlob(off, "image/jpeg", q);
             if (!candidate) continue;
@@ -1342,12 +2696,12 @@
       } finally {
         if (bmp) bmp.close();
         snapBtn.textContent = origText;
-        snapBtn.disabled = !lastBitmap;
+        snapBtn.disabled = !hasActiveScreen;
       }
     }
 
     async function copyScreenshotToClipboard() {
-      if (!lastFullPngBuf) return;
+      if (!hasActiveScreen && !lastFullPngBuf) return;
       if (!navigator.clipboard || typeof ClipboardItem === "undefined") {
         showBanner("err", "Bu tarayıcı/pencere panoya doğrudan görsel kopyalamayı desteklemiyor.");
         return;
@@ -1357,14 +2711,16 @@
       copySnapBtn.textContent = "Kopyalanıyor...";
       let bmp = null;
       try {
-        const pngBlob = new Blob([lastFullPngBuf], { type: "image/png" });
-        bmp = await createImageBitmap(pngBlob);
-        const rotated = rotationDeg === 90 || rotationDeg === 270;
+        const cap = await captureCurrentBitmap();
+        if (!cap) return;
+        bmp = cap.bmp;
+        const rot = cap.alreadyRotated ? 0 : rotationDeg;
+        const rotated = rot === 90 || rot === 270;
         const baseW = rotated ? bmp.height : bmp.width;
         const baseH = rotated ? bmp.width : bmp.height;
         const maxLongEdge = 1440;
         const scale = Math.min(1, maxLongEdge / Math.max(baseW, baseH));
-        const off = buildRotatedScreenshotCanvas(bmp, scale);
+        const off = buildSnapshotCanvas(bmp, scale, cap.alreadyRotated);
         const pngClipBlob = await canvasToBlob(off, "image/png");
         if (!pngClipBlob) {
           throw new Error("PNG oluşturulamadı.");
@@ -1376,7 +2732,7 @@
       } finally {
         if (bmp) bmp.close();
         copySnapBtn.textContent = origText;
-        copySnapBtn.disabled = !lastBitmap;
+        copySnapBtn.disabled = !hasActiveScreen;
       }
     }
 
@@ -1971,6 +3327,11 @@
         clearInterval(logPollTimer);
         logPollTimer = null;
       }
+      if (rpPollTimer) {
+        clearInterval(rpPollTimer);
+        rpPollTimer = null;
+      }
+      teardownHevcDecoder(false);
       if (lastBitmap) {
         try { lastBitmap.close(); } catch (_) {}
         lastBitmap = null;
@@ -1989,8 +3350,207 @@
       } catch (_) {}
     }
 
+    const floatingPill = document.getElementById("floatingPill");
+    const pillDrag = document.getElementById("pillDrag");
+    const pillActionSlot = document.getElementById("pillActionSlot");
+    const pillStopSlot = document.getElementById("pillStopSlot");
+    const pillPasteBtn = document.getElementById("pillPasteBtn");
+    const pillSettingsBtn = document.getElementById("pillSettingsBtn");
+    const pillToolsBtn = document.getElementById("pillToolsBtn");
+    const pillLogsBtn = document.getElementById("pillLogsBtn");
+    const popPaste = document.getElementById("popPaste");
+    const popSettings = document.getElementById("popSettings");
+    const popPasteSlot = document.getElementById("popPasteSlot");
+    const popStatsSlot = document.getElementById("popStatsSlot");
+    const popSettingsSlot = document.getElementById("popSettingsSlot");
+    const stageBarHome = document.getElementById("stageBarHome");
+    const stageActionsHome = document.getElementById("stageActionsHome");
+    const stageDockHome = document.getElementById("stageDockHome");
+    const stageStatsBox = document.getElementById("stageStatsBox");
+    const dockPasteBox = document.getElementById("dockPasteBox");
+    const dockSettingsBox = document.getElementById("dockSettingsBox");
+    const stopBtnHomeParent = stopBtn.parentElement;
+    const stopBtnHomeNext = stopBtn.nextSibling;
+    let mirroringUiActive = false;
+
+    function closePillPopovers() {
+      popPaste.classList.remove("open");
+      popSettings.classList.remove("open");
+      pillPasteBtn.classList.remove("active");
+      pillSettingsBtn.classList.remove("active");
+      floatingPill.classList.remove("pill-active");
+    }
+
+    function positionPopoverUnderPill(popEl) {
+      const r = floatingPill.getBoundingClientRect();
+      popEl.style.visibility = "hidden";
+      popEl.classList.add("open");
+      const pw = popEl.offsetWidth || 290;
+      const ph = popEl.offsetHeight || 160;
+      let left = r.right - pw;
+      let top = r.bottom + 8;
+      if (left < 10) left = 10;
+      if (left + pw > window.innerWidth - 10) left = Math.max(10, window.innerWidth - pw - 10);
+      if (top + ph > window.innerHeight - 10) top = Math.max(10, r.top - ph - 8);
+      popEl.style.left = `${Math.round(left)}px`;
+      popEl.style.top = `${Math.round(top)}px`;
+      popEl.style.visibility = "";
+    }
+
+    function togglePillPopover(popEl, btnEl) {
+      const wasOpen = popEl.classList.contains("open");
+      closePillPopovers();
+      if (!wasOpen) {
+        btnEl.classList.add("active");
+        floatingPill.classList.add("pill-active");
+        positionPopoverUnderPill(popEl);
+        if (popEl === popPaste) pasteInput.focus();
+      }
+    }
+
+    function setMirroringUiMode(active) {
+      const next = !!active;
+      if (next === mirroringUiActive) return;
+      mirroringUiActive = next;
+      closePillPopovers();
+      document.body.classList.toggle("mirroring-active", next);
+      if (next) {
+        [refreshKeyBtn, copySnapBtn, snapBtn, rotateBtn, fullBtn].forEach((b) => pillActionSlot.appendChild(b));
+        pillStopSlot.appendChild(stopBtn);
+        popPasteSlot.appendChild(dockPasteBox);
+        popStatsSlot.appendChild(stageStatsBox);
+        popSettingsSlot.appendChild(dockSettingsBox);
+      } else {
+        [refreshKeyBtn, copySnapBtn, snapBtn, rotateBtn, fullBtn].forEach((b) => stageActionsHome.appendChild(b));
+        if (stopBtnHomeParent) {
+          stopBtnHomeParent.insertBefore(stopBtn, stopBtnHomeNext);
+        }
+        stageBarHome.insertBefore(stageStatsBox, stageActionsHome);
+        stageDockHome.appendChild(dockPasteBox);
+        stageDockHome.appendChild(dockSettingsBox);
+      }
+      requestAnimationFrame(fitCanvasToStage);
+    }
+
+    pillPasteBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      togglePillPopover(popPaste, pillPasteBtn);
+    });
+    pillSettingsBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      togglePillPopover(popSettings, pillSettingsBtn);
+    });
+    pillToolsBtn.addEventListener("click", () => {
+      closePillPopovers();
+      toggleToolsBtn.click();
+      pillToolsBtn.classList.toggle("active", mainEl.classList.contains("drawer-open"));
+    });
+    pillLogsBtn.addEventListener("click", () => {
+      closePillPopovers();
+      toggleLogsBtn.click();
+      pillLogsBtn.classList.toggle("active", logsSection.classList.contains("open"));
+    });
+    document.addEventListener("click", (ev) => {
+      if (!mirroringUiActive) return;
+      if (floatingPill.contains(ev.target) || popPaste.contains(ev.target) || popSettings.contains(ev.target)) return;
+      closePillPopovers();
+    });
+
+    (function initPillDrag() {
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let origLeft = 0;
+      let origTop = 0;
+      pillDrag.addEventListener("pointerdown", (ev) => {
+        dragging = true;
+        closePillPopovers();
+        floatingPill.classList.add("pill-active");
+        const r = floatingPill.getBoundingClientRect();
+        origLeft = r.left;
+        origTop = r.top;
+        startX = ev.clientX;
+        startY = ev.clientY;
+        floatingPill.style.right = "auto";
+        floatingPill.style.transform = "none";
+        floatingPill.style.left = `${Math.round(origLeft)}px`;
+        floatingPill.style.top = `${Math.round(origTop)}px`;
+        pillDrag.setPointerCapture(ev.pointerId);
+      });
+      pillDrag.addEventListener("pointermove", (ev) => {
+        if (!dragging) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const maxL = Math.max(8, window.innerWidth - floatingPill.offsetWidth - 8);
+        const maxT = Math.max(8, window.innerHeight - floatingPill.offsetHeight - 8);
+        const nl = Math.min(maxL, Math.max(8, origLeft + dx));
+        const nt = Math.min(maxT, Math.max(8, origTop + dy));
+        floatingPill.style.left = `${Math.round(nl)}px`;
+        floatingPill.style.top = `${Math.round(nt)}px`;
+      });
+      const endDrag = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        floatingPill.classList.remove("pill-active");
+        try { pillDrag.releasePointerCapture(ev.pointerId); } catch (_) {}
+      };
+      pillDrag.addEventListener("pointerup", endDrag);
+      pillDrag.addEventListener("pointercancel", endDrag);
+    })();
+
+    (function initSplitHandle() {
+      const handle = document.getElementById("splitHandle");
+      if (!handle) return;
+      const MIN = 320;
+      const clamp = (v) => Math.min(Math.max(v, MIN), Math.max(MIN, window.innerWidth - 360));
+      const apply = (w) => document.body.style.setProperty("--split-left", `${Math.round(clamp(w))}px`);
+      const saved = parseFloat(localStorage.getItem("usbmuxMirror.splitLeft"));
+      if (!Number.isNaN(saved)) apply(saved);
+      let dragging = false;
+      handle.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        handle.classList.add("dragging");
+        handle.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      handle.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        apply(e.clientX);
+        fitCanvasToStage();
+      });
+      const endDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        handle.classList.remove("dragging");
+        if (e.pointerId !== undefined) {
+          try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+        }
+        const cur = parseFloat(getComputedStyle(document.body).getPropertyValue("--split-left")) || 480;
+        localStorage.setItem("usbmuxMirror.splitLeft", String(Math.round(clamp(cur))));
+      };
+      handle.addEventListener("pointerup", endDrag);
+      handle.addEventListener("pointercancel", endDrag);
+    })();
+
     window.addEventListener("pagehide", notifyWindowClosing);
     window.addEventListener("beforeunload", notifyWindowClosing);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        hiddenSinceAt = performance.now();
+      } else {
+        forceRepaint("visibility");
+        hiddenSinceAt = 0;
+      }
+    });
+    window.addEventListener("focus", () => forceRepaint("focus"));
+    window.addEventListener("pageshow", () => forceRepaint("pageshow"));
+    window.addEventListener("resize", () => {
+      fitCanvasToStage();
+      forceRepaint("resize");
+    });
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => forceRepaint("observer")).observe(canvas);
+    }
 
     refreshDevices();
     pollLogStatus();

@@ -9,6 +9,7 @@
 *.spec
 usbmux-mirror/dist/
 usbmux-mirror/build/
+Paylasim/iPhoneYansitici/
 
 # Apple DDI binary cache (downloaded automatically at runtime)
 usbmux-mirror/ddi/
@@ -17,6 +18,13 @@ usbmux-mirror/ddi/
 *.log
 tani-raporu-*.txt
 Paylasim/tani-raporu-*.txt
+
+# Secrets & local env
+.env
+.env.*
+*.pem
+*.key
+*.pfx
 
 # OS / Editor
 .DS_Store
