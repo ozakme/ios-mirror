@@ -98,6 +98,19 @@ if not "%ST_CODE%"=="0" (
     echo ==============================================================
     echo   [HATA] EXE ON TESTTE DURDU! Windows Cikis Kodu: %ST_CODE%
     echo ==============================================================
+    if "%ST_CODE%"=="-1073741790" (
+        echo   Anlami: 0xC0000022 [STATUS_ACCESS_DENIED] - Windows bu dizinde EXE/DLL calistirma iznini reddetti.
+        echo           1. Dosya NTFS calistirma [RX] izinleri kontrol ediliyor:
+        icacls "%EXE%"
+        icacls "%INTERNAL%\python312.dll"
+        echo           2. Not: Su an calistirdiginiz klasor: %BASE%
+        echo              Eger calisan eski versiyon farkli bir klasordeyse [orn. Masaustu],
+        echo              Downloads klasorunde calistirma kisiti olup olmadigini karsilastirin.
+    )
+    if "%ST_CODE%"=="3221225506" (
+        echo   Anlami: 0xC0000022 [STATUS_ACCESS_DENIED] - Windows EXE/DLL calistirma iznini reddetti.
+        icacls "%EXE%"
+    )
     if "%ST_CODE%"=="5" (
         echo   Anlami: Erisim Engellendi [WinError 5]. Kurumsal AppLocker / WDAC / Antivirus
         echo           imzasiz EXE calistirilmasini engelliyor.

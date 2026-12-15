@@ -103,6 +103,48 @@ def _web_index_path() -> Path:
     return Path(__file__).resolve().parent / "web" / "index.html"
 
 
+def _open_edge_or_browser(url: str) -> str:
+    pf86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+    pf = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+    la = os.environ.get("LOCALAPPDATA", "")
+    candidates = [
+        Path(pf86) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(pf) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(pf) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        Path(pf86) / "Google" / "Chrome" / "Application" / "chrome.exe",
+    ]
+    if la:
+        candidates.append(Path(la) / "Google" / "Chrome" / "Application" / "chrome.exe")
+
+    for p in candidates:
+        try:
+            if p.is_file():
+                creation_flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                subprocess.Popen(
+                    [
+                        str(p),
+                        f"--app={url}",
+                        "--window-size=1180,820",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=creation_flags,
+                )
+                return f"app-window ({p.name})"
+        except Exception as app_err:
+            log.warning("Edge/Chrome --app penceresi açılamadı (%s), varsayılan tarayıcı deneniyor.", app_err)
+
+    try:
+        if webbrowser.open(url):
+            return "default-browser"
+    except Exception as wb_err:
+        log.warning("Varsayılan tarayıcı açılamadı: %s", wb_err)
+    return "manual"
+
+
 def _run_native_desktop_window(url: str) -> bool:
     """Windows yerleşik WebView2 (pywebview) ile yerel masaüstü penceresi açar.
 
@@ -880,15 +922,11 @@ async def _main_async(
 
     watchdog_task: Optional[asyncio.Task] = None
     if effective_browser:
-        opened = False
-        try:
-            opened = bool(webbrowser.open(url))
-        except Exception as wb_err:
-            log.warning("Varsayılan tarayıcı açılamadı: %s", wb_err)
+        mode = _open_edge_or_browser(url)
         if sys.stdout is not None:
             print(
-                f"Tarayıcı açma durumu: {'OK' if opened else 'MANUEL GEREKLI'} -> {url}\n"
-                f"(Tarayıcı otomatik açılmadıysa yukarıdaki adresi kopyalayıp Edge adres çubuğuna yapıştırın.)",
+                f"Tarayıcı açma durumu: {mode} -> {url}\n"
+                f"(Pencere otomatik açılmadıysa yukarıdaki adresi kopyalayıp Edge adres çubuğuna yapıştırın.)",
                 flush=True,
             )
 

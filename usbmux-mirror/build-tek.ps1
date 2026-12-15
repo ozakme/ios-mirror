@@ -17,6 +17,12 @@ if (-not (Test-Path $pythonExe)) {
 
 Write-Host "=== iPhoneYansitici Tek Paket (--onedir, UPX kapali) Derleme ===" -ForegroundColor Cyan
 
+# Dis ortamdan (orn. IDE / sandbox) PYTHONPATH veya sitecustomize sizmasini kesin olarak engelle:
+$env:PYTHONPATH = ""
+$env:PYTHONHOME = ""
+Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
+Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+
 $null = & $pythonExe -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('PyInstaller') else 1)"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "PyInstaller 6.21.0 kuruluyor..." -ForegroundColor Yellow
@@ -32,8 +38,6 @@ $pyInstallerArgs = @(
     "--onedir",
     "--noupx",
     "--name", "iPhoneYansitici",
-    "--icon", $iconFile,
-    "--version-file", $versionFile,
     "--paths", $appDir,
     "--add-data", "$webDir;web"
 )
@@ -53,7 +57,8 @@ $excludes = @(
     "pycrashreport", "pyiosbackup", "pykdebugparser", "gpxpy",
     "tkinter", "_tkinter", "dev_mode_tool",
     "webview", "pywebview", "clr", "clr_loader", "pythonnet",
-    "pytun_pmd3", "usb"
+    "pytun_pmd3", "usb", "PIL", "pystray",
+    "sitecustomize", "usercustomize"
 )
 foreach ($mod in $excludes) {
     $pyInstallerArgs += @("--exclude-module", $mod)
@@ -61,9 +66,6 @@ foreach ($mod in $excludes) {
 
 $pyInstallerArgs += @(
     "--hidden-import", "server",
-    "--hidden-import", "pystray._win32",
-    "--hidden-import", "PIL.Image",
-    "--hidden-import", "PIL.ImageDraw",
     "--collect-submodules", "pymobiledevice3",
     "--collect-submodules", "ifaddr",
     "--collect-data", "pymobiledevice3",
