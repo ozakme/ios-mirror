@@ -58,15 +58,27 @@ from tray import create_tray_icon, stop_tray_icon, tray_available
 
 
 def _configure_logging() -> logging.Logger:
-    log_dir = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "iPhoneUsbmuxMirror"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = log_dir / "app.log"
+    handlers: list[logging.Handler] = []
+    candidate_dirs = []
+    if os.environ.get("LOCALAPPDATA"):
+        candidate_dirs.append(Path(os.environ["LOCALAPPDATA"]) / "iPhoneUsbmuxMirror")
+    candidate_dirs.append(Path(tempfile.gettempdir()) / "iPhoneUsbmuxMirror")
 
-    handlers: list[logging.Handler] = [
-        RotatingFileHandler(log_file, maxBytes=1024 * 1024, backupCount=2, encoding="utf-8")
-    ]
+    for log_dir in candidate_dirs:
+        try:
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_file = log_dir / "app.log"
+            handlers.append(
+                RotatingFileHandler(log_file, maxBytes=1024 * 1024, backupCount=2, encoding="utf-8")
+            )
+            break
+        except OSError:
+            continue
+
     if sys.stderr is not None:
         handlers.append(logging.StreamHandler(sys.stderr))
+    if not handlers:
+        handlers.append(logging.NullHandler())
 
     logging.basicConfig(
         level=logging.WARNING,
@@ -272,7 +284,7 @@ class LocalMirrorServer:
         self._ws_clients = max(0, self._ws_clients - 1)
         self._last_ws_activity_at = time.monotonic()
         if self.auto_exit and self._ws_clients == 0:
-            self._schedule_shutdown(2.0, "Uygulama penceresi kapandı; sunucu sonlandırılıyor.")
+            self._schedule_shutdown(3.5, "Uygulama penceresi kapandı; sunucu sonlandırılıyor.")
 
     async def _send_http(
         self,
@@ -843,7 +855,12 @@ async def _main_async(
         os.getcwd(),
         _web_index_path(),
     )
-    server = LocalMirrorServer("127.0.0.1", port, auto_exit=auto_exit)
+    server = LocalMirrorServer(
+        "127.0.0.1",
+        port,
+        auto_exit=auto_exit,
+        no_ws_idle_timeout=60.0 if effective_browser else 15.0,
+    )
     bound_port = await server.start()
     url = f"http://127.0.0.1:{bound_port}/"
     if sys.stdout is not None:

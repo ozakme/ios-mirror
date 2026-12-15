@@ -59,6 +59,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+* **Tek tıkla Python + tarayıcı (Edge/varsayılan tarayıcı) modunda çalıştırmak için (`.exe` olmadan):**
+  * Repo kökündeki **`iPhoneYansitici-Baslat.bat`** dosyasına çift tıklayın. (İlk açılışta veya başka bir bilgisayara taşındığında `.venv` ortamını ve `requirements-browser.txt` paketlerini otomatik hazırlar.)
 * **Doğrudan çalıştırmak için:**
   ```powershell
   .\usbmux-mirror\.venv\Scripts\python.exe .\usbmux-mirror\app_main.py
