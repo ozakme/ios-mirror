@@ -935,7 +935,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="iTunes usbmuxd tabanlı Türkçe iPhone USB Yansıtıcı")
     parser.add_argument("--port", type=int, default=18765)
     parser.add_argument("--no-browser", action="store_true", help="Arayüz penceresi açmadan sadece yerel sunucuyu çalıştır")
-    parser.add_argument("--browser", action="store_true", help="Yerel masaüstü penceresi yerine varsayılan web tarayıcısında aç")
+    parser.add_argument("--browser", action="store_true", help="Varsayılan web tarayıcısında aç (varsayılan mod)")
+    parser.add_argument("--native", action="store_true", help="Varsa pywebview yerel masaüstü penceresinde aç")
     parser.add_argument("--keep-alive", action="store_true")
     parser.add_argument(
         "--tray",
@@ -943,7 +944,7 @@ def main() -> None:
         help="Sistem tepsisinde arka plan modunda çalış (arayüz tepside 'Arayüzü Aç' ile açılır)",
     )
     args = parser.parse_args()
-    use_native_desktop = (not args.no_browser) and (not args.browser) and (not args.tray)
+    use_native_desktop = bool(args.native) and (not args.no_browser) and (not args.browser) and (not args.tray)
     try:
         if use_native_desktop:
             ready_evt = threading.Event()

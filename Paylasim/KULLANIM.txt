@@ -1,10 +1,9 @@
-=== iPhone USB Yansıtıcı (Kurumsal Masaüstü Sürümü) ===
+=== iPhone USB Yansıtıcı (Tarayıcı Tabanlı Masaüstü Sürümü) ===
 
 1. BAŞLATMA
    - `iPhoneYansitici\iPhoneYansitici.exe` dosyasına doğrudan çift tıklayın.
-   - Uygulama doğrudan yerel Windows masaüstü penceresi (WebView2) olarak açılır;
-     harici web tarayıcısı, .bat veya PowerShell betiği başlatmaz.
-   - Pencereyi kapattığınızda uygulama ve yerel sunucu tamamen kapanır.
+   - Uygulama yerel sunucuyu (`127.0.0.1`) başlatıp varsayılan tarayıcınızda (Edge/Chrome) arayüzü otomatik açar.
+   - Tarayıcı sekmesini kapattığınızda yerel sunucu otomatik olarak kapanır.
 
 2. GELİŞTİRİCİ MODU VE TANILAMA (UYGULAMA İÇİNE GÖMÜLÜ)
    - Üst menüdeki "Geliştirici" butonundan iPhone'da Geliştirici Modu'nu görünür yapabilirsiniz.

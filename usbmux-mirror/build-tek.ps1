@@ -51,7 +51,8 @@ $excludes = @(
     "IPython", "jedi", "av", "fastapi", "uvicorn", "starlette",
     "matplotlib", "scipy", "numpy", "asgiwebdav",
     "pycrashreport", "pyiosbackup", "pykdebugparser", "gpxpy",
-    "tkinter", "_tkinter", "dev_mode_tool"
+    "tkinter", "_tkinter", "dev_mode_tool",
+    "webview", "pywebview", "clr", "clr_loader", "pythonnet"
 )
 foreach ($mod in $excludes) {
     $pyInstallerArgs += @("--exclude-module", $mod)
@@ -59,11 +60,6 @@ foreach ($mod in $excludes) {
 
 $pyInstallerArgs += @(
     "--hidden-import", "server",
-    "--hidden-import", "webview",
-    "--hidden-import", "clr",
-    "--collect-all", "webview",
-    "--collect-all", "clr_loader",
-    "--collect-all", "pythonnet",
     "--hidden-import", "pystray._win32",
     "--hidden-import", "PIL.Image",
     "--hidden-import", "PIL.ImageDraw",
@@ -130,7 +126,7 @@ if (Test-Path $internalDir) {
     Get-ChildItem -Path $internalDir -Directory -Recurse -Filter "__pycache__" -ErrorAction SilentlyContinue |
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
-    $excludeDistPattern = "^(jedi|ipython|ipython_pygments_lexers|av|fastapi|uvicorn|starlette|matplotlib|scipy|numpy|asgiwebdav|pycrashreport|pyiosbackup|pykdebugparser|gpxpy|xonsh|asgiref|asgimiddlewarestaticfile|parso|traitlets|matplotlib_inline|stack_data|executing|pure_eval|asttokens)-"
+    $excludeDistPattern = "^(jedi|ipython|ipython_pygments_lexers|av|fastapi|uvicorn|starlette|matplotlib|scipy|numpy|asgiwebdav|pycrashreport|pyiosbackup|pykdebugparser|gpxpy|pywebview|clr_loader|pythonnet|xonsh|asgiref|asgimiddlewarestaticfile|parso|traitlets|matplotlib_inline|stack_data|executing|pure_eval|asttokens)-"
     Get-ChildItem -Path $internalDir -Directory -Filter "*.dist-info" -ErrorAction SilentlyContinue | Where-Object {
         $_.Name -match $excludeDistPattern
     } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
