@@ -119,19 +119,28 @@ def _open_edge_or_browser(url: str) -> str:
     for p in candidates:
         try:
             if p.is_file():
-                creation_flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                profile_dir = (
+                    Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+                    / "iPhoneUsbmuxMirror"
+                    / "AppWindowProfile"
+                )
+                with contextlib.suppress(OSError):
+                    profile_dir.mkdir(parents=True, exist_ok=True)
                 subprocess.Popen(
                     [
                         str(p),
                         f"--app={url}",
+                        f"--user-data-dir={profile_dir}",
                         "--window-size=1180,820",
                         "--no-first-run",
                         "--no-default-browser-check",
+                        "--disable-extensions",
+                        "--disable-sync",
+                        "--disable-features=msEdgeSidebarV2,Translate,msEdgeStartupBoost",
                     ],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    creationflags=creation_flags,
                 )
                 return f"app-window ({p.name})"
         except Exception as app_err:
@@ -932,6 +941,12 @@ async def _main_async(
 
         async def _idle_watchdog() -> None:
             try:
+                if mode.startswith("app-window"):
+                    await asyncio.sleep(4.0)
+                    if not server.has_any_client() and not server._shutdown_event.is_set():
+                        log.warning("Edge --app penceresi 4 sn içinde bağlanmadı; varsayılan tarayıcı sekmesi açılıyor.")
+                        with contextlib.suppress(Exception):
+                            webbrowser.open(url)
                 if auto_exit:
                     while not server._shutdown_event.is_set():
                         await asyncio.sleep(1.0)
