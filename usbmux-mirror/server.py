@@ -880,7 +880,17 @@ async def _main_async(
 
     watchdog_task: Optional[asyncio.Task] = None
     if effective_browser:
-        webbrowser.open(url)
+        opened = False
+        try:
+            opened = bool(webbrowser.open(url))
+        except Exception as wb_err:
+            log.warning("Varsayılan tarayıcı açılamadı: %s", wb_err)
+        if sys.stdout is not None:
+            print(
+                f"Tarayıcı açma durumu: {'OK' if opened else 'MANUEL GEREKLI'} -> {url}\n"
+                f"(Tarayıcı otomatik açılmadıysa yukarıdaki adresi kopyalayıp Edge adres çubuğuna yapıştırın.)",
+                flush=True,
+            )
 
         async def _idle_watchdog() -> None:
             try:

@@ -28,7 +28,7 @@ $pyInstallerArgs = @(
     "-m", "PyInstaller",
     "--noconfirm",
     "--clean",
-    "--noconsole",
+    "--console",
     "--onedir",
     "--noupx",
     "--name", "iPhoneYansitici",
@@ -52,7 +52,8 @@ $excludes = @(
     "matplotlib", "scipy", "numpy", "asgiwebdav",
     "pycrashreport", "pyiosbackup", "pykdebugparser", "gpxpy",
     "tkinter", "_tkinter", "dev_mode_tool",
-    "webview", "pywebview", "clr", "clr_loader", "pythonnet"
+    "webview", "pywebview", "clr", "clr_loader", "pythonnet",
+    "pytun_pmd3", "usb"
 )
 foreach ($mod in $excludes) {
     $pyInstallerArgs += @("--exclude-module", $mod)
@@ -66,7 +67,6 @@ $pyInstallerArgs += @(
     "--collect-submodules", "pymobiledevice3",
     "--collect-submodules", "ifaddr",
     "--collect-data", "pymobiledevice3",
-    "--collect-all", "pytun_pmd3",
     "--collect-all", "pmd_pytcp",
     "--collect-all", "developer_disk_image",
     "--collect-binaries", "sslpsk_pmd3",
@@ -126,10 +126,20 @@ if (Test-Path $internalDir) {
     Get-ChildItem -Path $internalDir -Directory -Recurse -Filter "__pycache__" -ErrorAction SilentlyContinue |
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
-    $excludeDistPattern = "^(jedi|ipython|ipython_pygments_lexers|av|fastapi|uvicorn|starlette|matplotlib|scipy|numpy|asgiwebdav|pycrashreport|pyiosbackup|pykdebugparser|gpxpy|pywebview|clr_loader|pythonnet|xonsh|asgiref|asgimiddlewarestaticfile|parso|traitlets|matplotlib_inline|stack_data|executing|pure_eval|asttokens)-"
+    $excludeDistPattern = "^(jedi|ipython|ipython_pygments_lexers|av|fastapi|uvicorn|starlette|matplotlib|scipy|numpy|asgiwebdav|pycrashreport|pyiosbackup|pykdebugparser|gpxpy|pywebview|clr_loader|pythonnet|pytun_pmd3|pyusb|xonsh|asgiref|asgimiddlewarestaticfile|parso|traitlets|matplotlib_inline|stack_data|executing|pure_eval|asttokens)-"
     Get-ChildItem -Path $internalDir -Directory -Filter "*.dist-info" -ErrorAction SilentlyContinue | Where-Object {
         $_.Name -match $excludeDistPattern
     } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+    $libusbFile = Join-Path $internalDir "libusb0.dll"
+    if (Test-Path $libusbFile) { Remove-Item -Path $libusbFile -Force -ErrorAction SilentlyContinue }
+
+    # Eksik/karantinaya alinan DLL veya PYD tespiti icin BOM'suz UTF-8 manifest.txt uret:
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $manifestLines = Get-ChildItem -Path $internalDir -Recurse -File -Include "*.dll","*.pyd" | ForEach-Object {
+        $_.FullName.Substring($builtDir.Length + 1)
+    } | Sort-Object
+    [System.IO.File]::WriteAllLines((Join-Path $internalDir "manifest.txt"), [string[]]$manifestLines, $utf8NoBom)
 }
 
 New-Item -ItemType Directory -Force -Path $finalDir | Out-Null
@@ -139,13 +149,20 @@ if ($LASTEXITCODE -ge 8) {
     exit 1
 }
 
-# Eski .bat / araclar kalabaligini temizle — sadece ana uygulama kalsin
+# Eski .bat / araclar kalabaligini temizle
 foreach ($oldItem in @("iPhone-Yansitici.bat", "Gelistirici-Modu.bat", "Tanilama.bat", "araclar")) {
     $oldPath = Join-Path $shareDir $oldItem
     if (Test-Path $oldPath) {
         Remove-Item -Path $oldPath -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+$diagBat = Get-Content -Raw (Join-Path $shareDir "Baslat-Tanilama.bat") -ErrorAction SilentlyContinue
+if (-not $diagBat) {
+    Write-Error "Baslat-Tanilama.bat bulunamadi!"
+    exit 1
+}
+[System.IO.File]::WriteAllText((Join-Path $shareDir "Baslat-Tanilama.bat"), $diagBat, (New-Object System.Text.UTF8Encoding($false)))
 
 $totalBytes = (Get-ChildItem -Path $finalDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $exeItem = Get-Item (Join-Path $finalDir "iPhoneYansitici.exe")

@@ -1,8 +1,10 @@
-=== iPhone USB Yansıtıcı (Tarayıcı Tabanlı Masaüstü Sürümü) ===
+=== iPhone USB Yansıtıcı (Tanılama Destekli Sürüm) ===
 
-1. BAŞLATMA
-   - `iPhoneYansitici\iPhoneYansitici.exe` dosyasına doğrudan çift tıklayın.
-   - Uygulama yerel sunucuyu (`127.0.0.1`) başlatıp varsayılan tarayıcınızda (Edge/Chrome) arayüzü otomatik açar.
+1. BAŞLATMA VE AÇILIŞ TANILAMA
+   - Önerilen: `Baslat-Tanilama.bat` dosyasına çift tıklayın.
+     * Eksik ZIP çıkarma, karantinaya alınan tekil `.dll`/`.pyd` dosyaları, SmartScreen (`Zone.Identifier`),
+       port durumu, EXE ön testi (`--self-test`) ve Windows hata kodlarını adım adım ekranda gösterir.
+   - Alternatif: Doğrudan `iPhoneYansitici\iPhoneYansitici.exe` dosyasına da çift tıklayabilirsiniz.
    - Tarayıcı sekmesini kapattığınızda yerel sunucu otomatik olarak kapanır.
 
 2. GELİŞTİRİCİ MODU VE TANILAMA (UYGULAMA İÇİNE GÖMÜLÜ)
